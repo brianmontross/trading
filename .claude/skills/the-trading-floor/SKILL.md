@@ -49,6 +49,11 @@ user's venv first, then:
 | `scripts/fetch_universe.py` | Fetch every instrument the 50-idea batch needs (dividend-adjusted; `^VIX`→`VIX`, `HG=F`→`HG_F` aliases) |
 | `scripts/run_ideas.py` | **The 50-idea diversified batch**: fixed-in-advance ideas across trend, mean reversion, volatility, cross-asset, calendar, volume/pattern, crypto, shorts and baskets → IS/OOS results (net of costs), Sharpe CIs, buy-and-hold comparison, OOS correlation matrix, IS-selected portfolio scored OOS → `reports/IDEAS_REPORT.md` |
 | `scripts/run_xsec.py` | Basket simulator for ideas `simulate()` can't express (sector/country rotation, low-vol, weekly reversal, KO/PEP pair, GTAA-5); decide at close, trade next open, turnover costs |
+| `scripts/webull_import.py` | Turn saved Webull connector bar results into `data/*.parquet` (merges paged pulls, drops one-bar bad prints) — the data route when Yahoo is blocked |
+| `scripts/signals_today.py` | What each of the 50 ideas says at the latest close, with its out-of-sample evidence |
+| `scripts/holdings_check.py` | Weekly trend/momentum scan of held or watched names |
+| `scripts/swing_rules.py` + `scripts/run_swing.py` | Small-account swing system (pullback + breakout setups) with per-trade risk sizing, a weekly risk cap, cash-only fractional shares, 15-day max hold → `reports/SWING_REPORT.md` |
+| `scripts/swing_scan.py` | **Daily swing plan**: stops/exits for your holdings, open-order risk check, and today's signals sized to your risk → `reports/SWING_PLAN.md` |
 
 **Engine capabilities & limits (know these before designing):** `simulate()` executes a
 SIGNED position — `+1` long, `-1` short, `0` flat — that the strategy's own conditions emit (a

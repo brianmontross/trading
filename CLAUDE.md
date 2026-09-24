@@ -1,12 +1,12 @@
 # AI Trading Floor — Project Guide
 
 This project researches trading-strategy ideas with the AI Trading Floor toolkit
-(`.claude/skills/ai-trading-floor/`). It's a **local, historical backtesting sandbox** — no
+(`.claude/skills/the-trading-floor/`). It's a **local, historical backtesting sandbox** — no
 live trading, no real money, no broker orders. Keep this guide general; the detailed rules and
 the specialist work live in the skill's docs and agents (don't duplicate them here).
 
 ## How to work
-- Use the bundled toolkit in `.claude/skills/ai-trading-floor/scripts/` — don't build a new
+- Use the bundled toolkit in `.claude/skills/the-trading-floor/scripts/` — don't build a new
   engine; extend `backtest.py` for new strategies (it handles no-look-ahead centrally).
 - Run Python via the project venv; all outputs are CWD-relative (`./data`, `./results`,
   `./reports`); never hardcode paths.
@@ -26,5 +26,5 @@ For deep, multi-step research, spin up the `ai-trading-floor` team — see `SKIL
 explicit say-so.
 
 ## Where the detail lives
-- Backtest honesty + overfitting rules → `.claude/skills/ai-trading-floor/CONVENTIONS.md`
-- Toolkit, agent roles & coordination → `.claude/skills/ai-trading-floor/SKILL.md`
+- Backtest honesty + overfitting rules → `.claude/skills/the-trading-floor/CONVENTIONS.md`
+- Toolkit, agent roles & coordination → `.claude/skills/the-trading-floor/SKILL.md`

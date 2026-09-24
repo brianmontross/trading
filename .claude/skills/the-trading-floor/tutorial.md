@@ -15,7 +15,7 @@ the venv/deps and `./data` don't exist yet, do the whole Step ① setup for them
 
 Two important conventions:
 - **`<skill>`** below means this skill's folder. Resolve it to the real absolute path of
-  the directory containing this file (e.g. `.../.claude/skills/ai-trading-floor`) and use
+  the directory containing this file (e.g. `.../.claude/skills/the-trading-floor`) and use
   that when you run the bundled scripts.
 - **Everything else is CWD-relative.** You'll create a workspace folder in the user's
   current directory and run from there, so data and reports land in `./data`, `./results`,
@@ -51,18 +51,18 @@ permissions ONCE — but only with the user's explicit yes. **Never write settin
 **1. Make sure `.claude/` exists AND the skill lives in `.claude/skills/`.** First ensure the
 working dir has a `.claude/` before writing anything: `mkdir -p .claude`. Then make sure the
 skill itself is installed under `.claude/skills/`. Depending on how the user obtained the kit,
-the `ai-trading-floor/` folder (the one holding this `tutorial.md`, `SKILL.md`, `scripts/`,
+the `the-trading-floor/` folder (the one holding this `tutorial.md`, `SKILL.md`, `scripts/`,
 `requirements.txt`, etc.) is often sitting **loose in the working directory** instead of under
 `.claude/skills/`. If you find it there, MOVE it so `<skill>` and the `CLAUDE.md` paths line up:
 
 ```bash
-# Only if ./ai-trading-floor exists at the top level and ./.claude/skills/ai-trading-floor does not:
-mkdir -p .claude/skills && mv ai-trading-floor .claude/skills/
+# Only if ./the-trading-floor exists at the top level and ./.claude/skills/the-trading-floor does not:
+mkdir -p .claude/skills && mv the-trading-floor .claude/skills/
 ```
 
-After this, `<skill>` resolves to `./.claude/skills/ai-trading-floor`, which matches the paths
+After this, `<skill>` resolves to `./.claude/skills/the-trading-floor`, which matches the paths
 the project `CLAUDE.md` references. (If the skill is instead installed at the USER level —
-`~/.claude/skills/ai-trading-floor` — leave it there; just keep a project-local `.claude/` for
+`~/.claude/skills/the-trading-floor` — leave it there; just keep a project-local `.claude/` for
 this folder's own `settings.json` / `CLAUDE.md`, and resolve `<skill>` to that user-level path.)
 Then read `./.claude/settings.json` (and `./.claude/settings.local.json`); if `permissions.allow`
 already covers Bash + the file tools, say "you're already set" and skip to Step ①.
@@ -244,5 +244,5 @@ in it (grouped by asset class; click to see its chart). Everything stays in `./d
 `./results`, `./reports` in their current folder. No new file to hunt for each time.
 
 If their idea doesn't fit any built-in, tell them that's the moment to bring in the full
-AI floor — switch to the bare-`/ai-trading-floor` playbook in `SKILL.md` and spin up the
+AI floor — switch to the bare-`/the-trading-floor` playbook in `SKILL.md` and spin up the
 agent team for deeper, custom research. Want to try an idea now?

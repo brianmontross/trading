@@ -373,12 +373,22 @@ def main(argv: list[str] | None = None) -> int:
         for z in zones.to_dict("records"):
             if z["ticker"] in held:
                 continue
+            # Resting limits count against the same cash and weekly risk budget as the swing buys
+            # (if they all filled at once, the account would otherwise be over-committed).
             cost = z["shares"] * z["buy_limit"]
-            if cost > args.buying_power:
-                z["shares"] = max(args.buying_power, 0) / z["buy_limit"]
-                z["note"] = "Sized down to your buying power." if z["shares"] * z["buy_limit"] >= 5 else "Needs buying power."
+            if cost > bp:
+                z["shares"] = max(bp, 0) / z["buy_limit"]
+                z["note"] = "Sized down to your buying power."
             z["cost"] = z["shares"] * z["buy_limit"]
             z["risk"] = z["shares"] * (z["buy_limit"] - z["stop"])
+            if z["cost"] < 5:
+                z["status"], z["note"] = "blocked", "Needs buying power: skip unless you free up cash."
+            elif used + z["risk"] > budget:
+                z["status"], z["note"] = "blocked", "Weekly risk budget is used up: don't place this one this week."
+            else:
+                z["status"] = "ok"
+                used += z["risk"]
+                bp -= z["cost"]
             z["ohlc"] = infos[z["ticker"]]["ohlc"] if z["ticker"] in infos else None
             z["zone"] = None
             zz = run_sd.find_zones(frames[z["ticker"]].reset_index())  # re-find the zone for its band

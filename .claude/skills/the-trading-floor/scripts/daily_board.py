@@ -91,6 +91,35 @@ def analyze(t: str, df: pd.DataFrame, ideas_by_ticker: dict[str, list[str]]) -> 
     return info
 
 
+FUND: dict = {}
+ASOF = None
+
+
+def fund_chips(sym: str) -> list[tuple[str, str]]:
+    """Book scan metrics from data/fundamentals.json (webull_fundamentals.py)."""
+    f = FUND.get(sym)
+    if not f:
+        return []
+    chips = []
+    if f.get("yield_pct", 0) >= 2.5:
+        chips.append(("good", f"Dividend {f['yield_pct']:.1f}% (book scan: > 2.5%)"))
+    if f.get("pe"):
+        chips.append(("info" if 0 < f["pe"] <= 25 else "warn", f"P/E {f['pe']:.0f}" if f["pe"] > 0 else "Negative earnings"))
+    if f.get("pb"):
+        chips.append(("info", f"P/B {f['pb']:.1f}"))
+    if f.get("next_earnings") and ASOF:
+        days = (pd.Timestamp(f["next_earnings"]) - pd.Timestamp(ASOF)).days
+        if -1 <= days <= 21:
+            est = " (estimated)" if f.get("next_earnings_estimated") else ""
+            chips.append(("warn", f"Earnings ~{f['next_earnings']}{est}: inside a 3-week hold"))
+    if f.get("analyst_change"):
+        chips.append(("good" if f["analyst_change"] > 0 else "warn",
+                      f"Analysts {'upgraded' if f['analyst_change'] > 0 else 'downgraded'} since last run"))
+    elif f.get("analyst_score") is not None:
+        chips.append(("info", f"Analyst score {f['analyst_score']:+.1f} of 2 ({f.get('analysts', 0)} analysts)"))
+    return chips
+
+
 def evidence_chips(a: dict) -> list[tuple[str, str]]:
     chips = []
     if a["uptrend"]:
@@ -107,6 +136,7 @@ def evidence_chips(a: dict) -> list[tuple[str, str]]:
         chips.append(("info", "Dividend payer"))
     for name in a["ideas"]:
         chips.append(("good", f"Idea '{name}' is long"))
+    chips += [c for c in fund_chips(a["ticker"]) if not c[1].startswith("Dividend payer")]
     return chips
 
 
@@ -144,7 +174,11 @@ def main(argv: list[str] | None = None) -> int:
         if idea.kind == "single" and sig.startswith("LONG") and float(r["oos_sharpe"]) > 0.3:
             ideas_by_ticker.setdefault(idea.ticker, []).append(idea.name)
 
+    global FUND, ASOF
+    fpath = data_dir / "fundamentals.json"
+    FUND = json.loads(fpath.read_text()) if fpath.exists() else {}
     frames = rs.load(data_dir, rs.UNIVERSES["all"])
+    ASOF = max(pd.Timestamp(df.index[-1]) for df in frames.values()).date()
     infos = {t: analyze(t, df, ideas_by_ticker) for t, df in frames.items() if len(df) > 60}
     asof = max(pd.Timestamp(df.index[-1]) for df in frames.values()).date()
 
@@ -340,6 +374,7 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
 <div><span class="muted">Stop</span><b class="num">{money(h['stop'])}</b></div>
 <div><span class="muted">50-day exit</span><b class="num">{money(h['sma50'])}</b></div>
 <div><span class="muted">At risk</span><b class="num">{money(h['risk_to_stop_$'])}</b></div></div>
+<div class="chips">{"".join(f'<span class="chip {k}">{E(v)}</span>' for k, v in fund_chips(h['symbol']))}</div>
 <div>{E(h['action'])}</div></div>"""
 
     def buy_card(b):
@@ -376,6 +411,7 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
         chips.append(("good", "Above 200-day") if z["uptrend_200d"] else ("warn", "Below 200-day"))
         if z["ticker"] in DIVIDEND_PAYERS:
             chips.append(("info", "Dividend payer"))
+        chips += fund_chips(z["ticker"])
         note = f'<div class="chip warn">{E(z["note"])}</div>' if z.get("note") else ""
         sp = spark(z["closes"], z["stop"]) if z.get("closes") is not None else ""
         return f"""<div class="card buy"><div class="row"><span class="tk">{E(z['ticker'])}</span>

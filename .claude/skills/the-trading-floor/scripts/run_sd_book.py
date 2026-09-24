@@ -77,8 +77,45 @@ def find_areas(df: pd.DataFrame) -> list[dict]:
         move_high = float(h[j:touch].max()) if touch > j else float(h[j:end].max())
         out.append({"created": j, "top": top, "bottom": bottom, "atr": a, "touch": touch,
                     "move_high": move_high, "strength": rng[j] / a, "gap": bool(gap),
+                    "base_len": len(base), "original": is_original(h, l, base[0], top, bottom),
                     "pm_ok": (move_high - top) >= PM_MULT * (top - bottom)})
     return out
+
+
+def find_supply(df: pd.DataFrame) -> list[dict]:
+    """Mirror of find_areas for SUPPLY: base, then a bearish extended-range candle or gap down.
+    Lower line = lowest low of the base (where a rally would first meet sellers)."""
+    o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    atr = ind.atr(df["High"], df["Low"], df["Close"], 14).to_numpy()
+    rng, body = h - l, np.abs(c - o)
+    boring = (body <= 0.5 * rng) | (rng <= 0.8 * np.nan_to_num(atr, nan=np.inf))
+    out = []
+    for j in range(20, len(df)):
+        a = atr[j - 1]
+        if np.isnan(a) or a <= 0 or c[j] >= o[j]:
+            continue
+        k = j - 1
+        while k >= 0 and j - k <= MAX_BASE and boring[k]:
+            k -= 1
+        base = list(range(k + 1, j))
+        if not base:
+            continue
+        bottom, top = min(l[b] for b in base), max(h[b] for b in base)
+        erc = rng[j] >= LEGOUT_ATR * a and body[j] >= 0.6 * rng[j]
+        if not (erc or o[j] < bottom) or c[j] >= bottom:
+            continue
+        hit = np.nonzero(h[j + 1:] >= bottom)[0]
+        out.append({"created": j, "bottom": bottom, "top": top, "touch": int(j + 1 + hit[0]) if len(hit) else -1})
+    return out
+
+
+def is_original(h, l, base_start: int, top: float, bottom: float, lookback: int = 250) -> bool:
+    """'Look left as far as you need to': price never traded inside [bottom, top] in the
+    ``lookback`` bars before the base formed."""
+    a = max(0, base_start - lookback)
+    if base_start - a < 60:
+        return False  # not enough history to know
+    return not bool(((h[a:base_start] >= bottom) & (l[a:base_start] <= top)).any())
 
 
 def is_reversal(o, h, l, c, i) -> bool:
@@ -92,39 +129,74 @@ def is_reversal(o, h, l, c, i) -> bool:
     return bool(engulf or hammer or doji)
 
 
-def entries_for(df: pd.DataFrame, style: str, buffer: float) -> list[dict]:
-    """Causal entry events: (bar index, entry price or 'open', stop, target, score)."""
+def entries_for(df: pd.DataFrame, style: str, buffer: float, opts: dict | None = None) -> list[dict]:
+    """Causal entry events. ``opts`` switches on the extra book rules:
+    target='opposing'  target = lower line of the nearest fresh SUPPLY area above (fallback: move high);
+                       the profit margin to it must be >= PM_MULT x area height.
+    original=True      only areas price had not traded in during the prior year.
+    htf='lower_half'   area top in the lower half of the trailing 252-day high-low range (bigger picture).
+    htf='trend'        prior close above its 200-day average.
+    max_base=N         'time spent at the level': at most N base candles.
+    """
+    opts = opts or {}
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    supply = find_supply(df) if opts.get("target") == "opposing" else []
+    hi252 = df["High"].rolling(252, min_periods=120).max().shift(1).to_numpy()
+    lo252 = df["Low"].rolling(252, min_periods=120).min().shift(1).to_numpy()
+    sma200 = ind.sma(df["Close"], 200).to_numpy()
     ev = []
     for z in find_areas(df):
-        if z["touch"] < 0 or not z["pm_ok"]:
+        if z["touch"] < 0:
+            continue
+        if opts.get("original") and not z["original"]:
+            continue
+        if opts.get("max_base") and z["base_len"] > opts["max_base"]:
             continue
         t = z["touch"]
+        if opts.get("htf") == "lower_half":
+            if np.isnan(hi252[t]) or z["top"] > (hi252[t] + lo252[t]) / 2:
+                continue
+        elif opts.get("htf") == "trend":
+            if np.isnan(sma200[t - 1]) or c[t - 1] <= sma200[t - 1]:
+                continue
+
+        def target_for(i_entry: int, entry: float):
+            if opts.get("target") == "opposing":
+                above = [s_["bottom"] for s_ in supply
+                         if s_["created"] < i_entry and (s_["touch"] < 0 or s_["touch"] >= i_entry) and s_["bottom"] > entry]
+                tgt = min(above) if above else z["move_high"]
+            else:
+                tgt = z["move_high"]
+            return tgt if (tgt - z["top"]) >= PM_MULT * (z["top"] - z["bottom"]) else None
+
         if style == "limit":
             if o[t] < z["bottom"]:
                 continue
             entry = min(o[t], z["top"])
-            stop = z["bottom"] - buffer * z["atr"]
-            ev.append({"i": t, "price": entry, "stop": stop, "target": z["move_high"], "score": z["strength"]})
+            tgt = target_for(t, entry)
+            if tgt is None:
+                continue
+            ev.append({"i": t, "price": entry, "stop": z["bottom"] - buffer * z["atr"], "target": tgt, "score": z["strength"]})
         else:
             for r in range(t, min(t + REVERSAL_WINDOW, len(df) - 1)):
                 if c[r] < z["bottom"]:
                     break
                 if l[r] <= z["top"] and c[r] >= z["bottom"] and is_reversal(o, h, l, c, r):
-                    stop = min(z["bottom"], l[r]) - buffer * z["atr"]
-                    ev.append({"i": r + 1, "price": None, "stop": stop, "target": z["move_high"],
-                               "score": z["strength"]})
+                    tgt = target_for(r + 1, c[r])
+                    if tgt is not None:
+                        ev.append({"i": r + 1, "price": None, "stop": min(z["bottom"], l[r]) - buffer * z["atr"],
+                                   "target": tgt, "score": z["strength"]})
                     break
     return ev
 
 
-def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max_positions=5):
+def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max_positions=5, opts=None):
     cal = pd.DatetimeIndex(sorted(set().union(*[df.index for df in frames.values()])))
     by_day, px = {}, {}
     for t, df in frames.items():
         d = df.reset_index()
         px[t] = d.set_index("Date").reindex(cal)
-        for e in entries_for(d, style, buffer):
+        for e in entries_for(d, style, buffer, opts):
             if e["i"] < len(d):
                 by_day.setdefault(d["Date"].iat[e["i"]], []).append((e["score"], t, e))
     st = {"cash": capital, "wk": 0.0}
@@ -220,6 +292,48 @@ def scan(frames, equity, risk_pct, buffer):
     return out.sort_values("pct_above_area") if len(out) else out
 
 
+VARIANTS = {
+    "A. book pages 1-5 (move-high target)": {},
+    "B. + target = next opposing supply area": {"target": "opposing"},
+    "C. + original levels only": {"original": True},
+    "D. + bigger picture: lower half of 1-year range": {"htf": "lower_half"},
+    "E. + bigger picture: above 200-day": {"htf": "trend"},
+    "F. + little time at level (base <= 3)": {"max_base": 3},
+    "G. FULL BOOK: B + C + D + F": {"target": "opposing", "original": True, "htf": "lower_half", "max_base": 3},
+    "H. FULL BOOK with trend instead: B + C + E + F": {"target": "opposing", "original": True, "htf": "trend", "max_base": 3},
+}
+
+
+def run_variants(args) -> int:
+    rows = []
+    for uni in args.universe.split(","):
+        frames = rs.load(Path(args.data_dir), rs.UNIVERSES[uni])
+        for name, opts in VARIANTS.items():
+            res = backtest(frames, "limit", 0.75, args.capital, args.risk, args.weekly_cap, args.cost_bps, opts=opts)
+            t = res["trades"]
+            line = f"{uni:<6} {name:<48}"
+            for label, (s_, e_) in {"IS": (None, rs.IS_END), "OOS": (rs.OOS_START, None)}.items():
+                r = rs.stats(res["equity"], t, s_, e_)
+                if not r:
+                    continue
+                rows.append({"universe": uni, "variant": name, "window": label, **r})
+                line += f"  {label}: CAGR {r['cagr_pct']:>5.1f}% Sh {r['sharpe']:>5.2f} DD {r['max_dd_pct']:>6.1f}% n {r['trades']:>4}"
+            print(line)
+    df = pd.DataFrame(rows)
+    df.to_csv("results/sd_book_variants.csv", index=False)
+    cols = ["universe", "variant", "window", "cagr_pct", "sharpe", "max_dd_pct", "pct_weeks_up", "pct_months_up",
+            "trades", "win_rate_pct", "profit_factor", "avg_hold_days"]
+    lines = ["", "## Book rules from pages 6-10, one at a time and combined (limit entry, stop 0.75 ATR under the area)", "",
+             "Variants fixed before running. Stop placement is still not from the book.", "",
+             "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for r in df.to_dict("records"):
+        lines.append("| " + " | ".join(str(r.get(k, "")) for k in cols) + " |")
+    with open(args.out, "a") as fh:
+        fh.write("\n".join(lines) + "\n")
+    print(f"\nAppended to {args.out}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data-dir", default="data")
@@ -231,9 +345,12 @@ def main(argv=None) -> int:
     ap.add_argument("--styles", default="limit,reversal")
     ap.add_argument("--universe", default="all,etfs,stocks")
     ap.add_argument("--scan", action="store_true")
+    ap.add_argument("--variants", action="store_true", help="run the book-rule variants (limit entry, 0.75 ATR stop)")
     ap.add_argument("--equity", type=float, default=558.21)
     ap.add_argument("--out", default="reports/SD_BOOK_REPORT.md")
     args = ap.parse_args(argv)
+    if args.variants:
+        return run_variants(args)
     if args.scan:
         frames = rs.load(Path(args.data_dir), rs.UNIVERSES["all"])
         s = scan(frames, args.equity, args.risk, float(args.buffers.split(",")[-1]))

@@ -28,3 +28,42 @@ Rules transcribed from the user's photographed book pages (see run_sd_book.py): 
 | all | reversal | 0.75 | IS | -0.26 | 0.03 | -41.85 | 43.0 | 48.7 | -11.78 | 675 | 47.7 | 30.8 | 45.0 | 0.99 | 7.3 |
 | etfs | reversal | 0.05 | IS | -1.15 | -0.07 | -35.47 | 35.9 | 46.1 | -10.07 | 513 | 40.0 | 27.5 | 56.7 | 0.94 | 5.5 |
 | etfs | reversal | 0.75 | IS | -2.72 | -0.26 | -52.36 | 38.7 | 45.2 | -9.04 | 528 | 45.6 | 29.7 | 47.0 | 0.83 | 7.0 |
+
+## Book rules from pages 6-10, one at a time and combined (limit entry, stop 0.75 ATR under the area)
+
+Variants fixed before running. Stop placement is still not from the book.
+
+| universe | variant | window | cagr_pct | sharpe | max_dd_pct | pct_weeks_up | pct_months_up | trades | win_rate_pct | profit_factor | avg_hold_days |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | A. book pages 1-5 (move-high target) | IS | 7.09 | 0.59 | -31.25 | 53.5 | 58.3 | 995 | 46.3 | 1.2 | 7.2 |
+| all | A. book pages 1-5 (move-high target) | OOS | 9.56 | 0.65 | -32.33 | 54.5 | 58.9 | 362 | 44.8 | 1.27 | 7.3 |
+| all | B. + target = next opposing supply area | IS | 10.25 | 0.76 | -27.41 | 55.2 | 59.2 | 1072 | 47.9 | 1.29 | 8.3 |
+| all | B. + target = next opposing supply area | OOS | 4.61 | 0.35 | -38.68 | 51.2 | 55.4 | 365 | 40.5 | 1.13 | 8.3 |
+| all | C. + original levels only | IS | 0.55 | 0.19 | -6.0 | 3.1 | 8.8 | 33 | 51.5 | 1.44 | 5.1 |
+| all | C. + original levels only | OOS | -0.45 | -0.1 | -5.91 | 5.3 | 10.7 | 14 | 42.9 | 0.82 | 5.1 |
+| all | D. + bigger picture: lower half of 1-year range | IS | 4.06 | 0.46 | -25.68 | 35.1 | 48.2 | 441 | 46.7 | 1.27 | 7.7 |
+| all | D. + bigger picture: lower half of 1-year range | OOS | 3.26 | 0.29 | -39.1 | 51.6 | 66.1 | 239 | 42.3 | 1.11 | 7.5 |
+| all | E. + bigger picture: above 200-day | IS | 2.75 | 0.28 | -34.68 | 46.9 | 52.2 | 799 | 44.9 | 1.1 | 7.1 |
+| all | E. + bigger picture: above 200-day | OOS | 11.66 | 0.84 | -28.42 | 56.1 | 69.6 | 303 | 46.2 | 1.39 | 7.8 |
+| all | F. + little time at level (base <= 3) | IS | 4.35 | 0.39 | -40.77 | 51.2 | 55.7 | 960 | 44.9 | 1.12 | 6.7 |
+| all | F. + little time at level (base <= 3) | OOS | 11.45 | 0.78 | -31.92 | 53.7 | 64.3 | 339 | 42.8 | 1.35 | 7.2 |
+| all | G. FULL BOOK: B + C + D + F | IS | 0.23 | 0.16 | -4.18 | 0.9 | 2.6 | 7 | 71.4 | 2.45 | 11.9 |
+| all | G. FULL BOOK: B + C + D + F | OOS | 1.13 | 0.48 | -3.36 | 3.7 | 5.4 | 6 | 66.7 | 3.22 | 9.8 |
+| all | H. FULL BOOK with trend instead: B + C + E + F | IS | -0.08 | -0.02 | -7.92 | 1.8 | 4.4 | 24 | 33.3 | 0.92 | 4.2 |
+| all | H. FULL BOOK with trend instead: B + C + E + F | OOS | -0.56 | -0.13 | -7.25 | 6.1 | 10.7 | 14 | 42.9 | 0.77 | 6.7 |
+| etfs | A. book pages 1-5 (move-high target) | IS | 6.85 | 0.61 | -26.31 | 52.5 | 58.3 | 849 | 46.9 | 1.21 | 7.0 |
+| etfs | A. book pages 1-5 (move-high target) | OOS | -0.62 | 0.02 | -35.86 | 51.2 | 55.4 | 241 | 41.9 | 0.98 | 7.0 |
+| etfs | B. + target = next opposing supply area | IS | 9.41 | 0.74 | -25.6 | 56.0 | 61.4 | 962 | 46.8 | 1.29 | 8.2 |
+| etfs | B. + target = next opposing supply area | OOS | 5.95 | 0.49 | -19.77 | 53.7 | 58.9 | 253 | 41.5 | 1.2 | 8.5 |
+| etfs | C. + original levels only | IS | 0.56 | 0.22 | -5.8 | 2.5 | 7.5 | 28 | 50.0 | 1.54 | 4.6 |
+| etfs | C. + original levels only | OOS | 0.19 | 0.07 | -5.91 | 4.9 | 10.7 | 12 | 50.0 | 1.1 | 5.7 |
+| etfs | D. + bigger picture: lower half of 1-year range | IS | 2.18 | 0.3 | -23.2 | 30.7 | 43.0 | 341 | 45.7 | 1.17 | 7.7 |
+| etfs | D. + bigger picture: lower half of 1-year range | OOS | 2.41 | 0.3 | -28.51 | 32.9 | 48.2 | 95 | 40.0 | 1.18 | 7.5 |
+| etfs | E. + bigger picture: above 200-day | IS | 3.69 | 0.38 | -30.23 | 45.9 | 54.8 | 695 | 44.3 | 1.15 | 6.8 |
+| etfs | E. + bigger picture: above 200-day | OOS | 3.21 | 0.32 | -15.24 | 48.0 | 57.1 | 196 | 44.9 | 1.15 | 7.0 |
+| etfs | F. + little time at level (base <= 3) | IS | 3.8 | 0.37 | -35.07 | 50.1 | 55.7 | 812 | 44.6 | 1.11 | 6.6 |
+| etfs | F. + little time at level (base <= 3) | OOS | -7.36 | -0.54 | -41.52 | 46.7 | 42.9 | 229 | 37.6 | 0.76 | 6.3 |
+| etfs | G. FULL BOOK: B + C + D + F | IS | 0.02 | 0.02 | -4.18 | 0.6 | 1.8 | 5 | 60.0 | 1.14 | 10.6 |
+| etfs | G. FULL BOOK: B + C + D + F | OOS | 0.96 | 0.63 | -1.79 | 2.0 | 3.6 | 3 | 66.7 | 6.34 | 9.3 |
+| etfs | H. FULL BOOK with trend instead: B + C + E + F | IS | -0.12 | -0.04 | -5.74 | 1.3 | 3.1 | 19 | 31.6 | 0.87 | 4.1 |
+| etfs | H. FULL BOOK with trend instead: B + C + E + F | OOS | -0.05 | 0.0 | -4.73 | 4.9 | 8.9 | 11 | 45.5 | 0.98 | 6.9 |

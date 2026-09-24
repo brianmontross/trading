@@ -61,7 +61,8 @@ def load(data_dir: Path, tickers: list[str]) -> dict[str, pd.DataFrame]:
 
 
 def backtest(frames: dict[str, pd.DataFrame], setups: list[str], capital: float, risk_pct: float,
-             weekly_cap: float, max_hold: int, cost_bps: float, max_positions: int) -> dict:
+             weekly_cap: float, max_hold: int, cost_bps: float, max_positions: int,
+             exec_at: str = "open") -> dict:
     cal = sorted(set().union(*[df.index for df in frames.values()]))
     cal = pd.DatetimeIndex(cal)
     # Pre-compute per ticker, per setup: signal, score, exit, atr — aligned to the calendar.
@@ -80,111 +81,112 @@ def backtest(frames: dict[str, pd.DataFrame], setups: list[str], capital: float,
             cols[f"exit_{s}"] = pd.Series(ex.to_numpy(), index=df.index).reindex(cal).fillna(False)
         pre[t] = pd.DataFrame(cols)
 
-    cash, positions, trades, equity_curve = capital, {}, [], []
-    week, week_start_eq, week_realized = None, capital, 0.0
+    state = {"cash": capital, "week_realized": 0.0}
+    positions, trades, equity_curve = {}, [], []
+    week, week_start_eq = None, capital
     pending_entries: list[tuple] = []   # (ticker, setup, atr_at_signal)
     pending_exits: set = set()
     c = cost_bps / 1e4
 
     def mark(i):
-        val = cash
+        val = state["cash"]
         for t, p in positions.items():
             px = pre[t]["close"].iat[i]
             val += p["shares"] * (px if not np.isnan(px) else p["last"])
         return val
 
+    def do_exit(t, px, i, day, why):
+        p = positions.pop(t)
+        proceeds = p["shares"] * px * (1 - c)
+        state["cash"] += proceeds
+        pnl = proceeds - p["cost"]
+        state["week_realized"] += min(pnl, 0.0)
+        trades.append({**p["rec"], "exit_date": day.date().isoformat(), "exit_price": round(px, 4),
+                       "exit_reason": why, "pnl": round(pnl, 2), "bars": i - p["i"]})
+
+    def do_entry(t, s, atr_sig, px, i, day, eq, ref_i):
+        """Try to open ``t`` at price ``px``; risk and open-risk measured at bar ``ref_i``."""
+        if t in positions or len(positions) >= max_positions:
+            return
+        if np.isnan(px) or np.isnan(atr_sig) or atr_sig <= 0:
+            return
+        stop = px - sr.SETUPS[s].atr_mult * atr_sig
+        if stop <= 0:
+            return
+        shares = min(risk_pct * eq / (px - stop), state["cash"] / (px * (1 + c)))
+        if shares * px < 5.0:            # below Webull's $5 fractional minimum
+            return
+        open_risk = sum(p["shares"] * max(pre[q]["close"].iat[ref_i] - p["stop"], 0.0)
+                        for q, p in positions.items() if not np.isnan(pre[q]["close"].iat[ref_i]))
+        new_risk = shares * (px - stop)
+        if -state["week_realized"] + open_risk + new_risk > weekly_cap * week_start_eq:
+            return
+        cost = shares * px * (1 + c)
+        state["cash"] -= cost
+        positions[t] = {"shares": shares, "stop": stop, "cost": cost, "i": i, "setup": s, "last": px,
+                        "rec": {"ticker": t, "setup": s, "entry_date": day.date().isoformat(),
+                                "entry_price": round(px, 4), "stop": round(stop, 4),
+                                "shares": round(shares, 4), "risk_$": round(new_risk, 2)}}
+
     for i, day in enumerate(cal):
         wk = (day.isocalendar().year, day.isocalendar().week)
         if wk != week:
-            week, week_start_eq, week_realized = wk, mark(i - 1) if i else capital, 0.0
+            week, week_start_eq = wk, mark(i - 1) if i else capital
+            state["week_realized"] = 0.0
 
-        # 1) Exits at the open (signal exits and time exits decided yesterday).
-        for t in list(pending_exits):
-            if t in positions:
-                o = pre[t]["open"].iat[i]
-                if np.isnan(o):
-                    continue
-                p = positions.pop(t)
-                proceeds = p["shares"] * o * (1 - c)
-                cash += proceeds
-                pnl = proceeds - p["cost"]
-                week_realized += min(pnl, 0.0)
-                trades.append({**p["rec"], "exit_date": day.date().isoformat(), "exit_price": round(o, 4),
-                               "exit_reason": p.get("why", "signal"), "pnl": round(pnl, 2),
-                               "bars": i - p["i"]})
-        pending_exits = set()
+        if exec_at == "open":
+            # 1) Exits at the open (signal and time exits decided at yesterday's close).
+            for t in list(pending_exits):
+                if t in positions and not np.isnan(pre[t]["open"].iat[i]):
+                    do_exit(t, pre[t]["open"].iat[i], i, day, positions[t].get("why", "signal"))
+            pending_exits = set()
+            # 2) Entries at the open, subject to cash + weekly risk budget.
+            eq_prev = mark(i - 1) if i else capital
+            for t, s, atr_sig in pending_entries:
+                do_entry(t, s, atr_sig, pre[t]["open"].iat[i], i, day, eq_prev, max(i - 1, 0))
+            pending_entries = []
 
-        # 2) Entries at the open, subject to cash + weekly risk budget.
-        for t, s, atr_sig in pending_entries:
-            if t in positions or len(positions) >= max_positions:
-                continue
-            o = pre[t]["open"].iat[i]
-            if np.isnan(o) or np.isnan(atr_sig) or atr_sig <= 0:
-                continue
-            stop = o - sr.SETUPS[s].atr_mult * atr_sig
-            if stop <= 0:
-                continue
-            eq = mark(i - 1) if i else capital
-            risk_dollars = risk_pct * eq
-            shares = risk_dollars / (o - stop)
-            shares = min(shares, cash / (o * (1 + c)))
-            if shares * o < 5.0:            # below Webull's $5 fractional minimum
-                continue
-            open_risk = sum(p["shares"] * max(pre[q]["close"].iat[i - 1] - p["stop"], 0.0)
-                            for q, p in positions.items() if not np.isnan(pre[q]["close"].iat[i - 1]))
-            new_risk = shares * (o - stop)
-            if -week_realized + open_risk + new_risk > weekly_cap * week_start_eq:
-                continue
-            cost = shares * o * (1 + c)
-            cash -= cost
-            positions[t] = {"shares": shares, "stop": stop, "cost": cost, "i": i, "setup": s, "last": o,
-                            "rec": {"ticker": t, "setup": s, "entry_date": day.date().isoformat(),
-                                    "entry_price": round(o, 4), "stop": round(stop, 4),
-                                    "shares": round(shares, 4), "risk_$": round(new_risk, 2)}}
-        pending_entries = []
-
-        # 3) Intraday stops.
+        # 3) Intraday stops (a gap below the stop fills at the open).
         for t in list(positions):
             p = positions[t]
             lo, o = pre[t]["low"].iat[i], pre[t]["open"].iat[i]
             if not np.isnan(lo) and lo <= p["stop"]:
-                fill = min(p["stop"], o) if p["i"] != i else p["stop"]
-                positions.pop(t)
-                proceeds = p["shares"] * fill * (1 - c)
-                cash += proceeds
-                pnl = proceeds - p["cost"]
-                week_realized += min(pnl, 0.0)
-                trades.append({**p["rec"], "exit_date": day.date().isoformat(), "exit_price": round(fill, 4),
-                               "exit_reason": "stop", "pnl": round(pnl, 2), "bars": i - p["i"]})
+                do_exit(t, min(p["stop"], o) if p["i"] != i else p["stop"], i, day, "stop")
 
-        # 4) End of day: record equity, queue tomorrow's exits and entries.
-        for t, p in positions.items():
+        # 4) At the close: exit signals / time exits (now if exec_at=close, else queue for the open).
+        for t in list(positions):
+            p = positions[t]
             px = pre[t]["close"].iat[i]
             if not np.isnan(px):
                 p["last"] = px
-            if pre[t][f"exit_{p['setup']}"].iat[i]:
-                pending_exits.add(t)
-                p["why"] = "signal"
-            elif i - p["i"] + 1 >= max_hold:
-                pending_exits.add(t)
-                p["why"] = "time"
-        equity_curve.append((day, mark(i)))
-        if week_realized <= -weekly_cap * week_start_eq:
-            continue  # weekly loss cap hit: no new entries this week
-        cands = []
-        for t in pre:
-            if t in positions:
-                continue
-            for s in setups:
-                if pre[t][f"sig_{s}"].iat[i]:
-                    cands.append((pre[t][f"score_{s}"].iat[i], s, t, pre[t]["atr"].iat[i]))
-        # rank within setup by score; interleave setups by score order
-        cands.sort(key=lambda x: (-x[0] if not np.isnan(x[0]) else np.inf))
-        seen = set()
-        for _, s, t, a in cands:
-            if t not in seen:
-                pending_entries.append((t, s, a))
+            why = ("signal" if pre[t][f"exit_{p['setup']}"].iat[i]
+                   else "time" if i - p["i"] + 1 >= max_hold else None)
+            if why:
+                if exec_at == "close" and not np.isnan(px):
+                    do_exit(t, px, i, day, why)
+                else:
+                    pending_exits.add(t)
+                    p["why"] = why
+        if state["week_realized"] > -weekly_cap * week_start_eq:
+            cands = []
+            for t in pre:
+                if t in positions:
+                    continue
+                for s in setups:
+                    if pre[t][f"sig_{s}"].iat[i]:
+                        cands.append((pre[t][f"score_{s}"].iat[i], s, t, pre[t]["atr"].iat[i]))
+            cands.sort(key=lambda x: (-x[0] if not np.isnan(x[0]) else np.inf))
+            seen = set()
+            eq_now = mark(i)
+            for _, s, t, a in cands:
+                if t in seen:
+                    continue
                 seen.add(t)
+                if exec_at == "close":
+                    do_entry(t, s, a, pre[t]["close"].iat[i], i, day, eq_now, i)
+                else:
+                    pending_entries.append((t, s, a))
+        equity_curve.append((day, mark(i)))
 
     eq = pd.Series(dict(equity_curve)).sort_index()
     return {"equity": eq, "trades": pd.DataFrame(trades)}
@@ -236,6 +238,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--cost-bps", type=float, default=5.0)
     ap.add_argument("--setups", default="pullback,breakout,pullback+breakout")
     ap.add_argument("--universe", default="etfs,stocks,all")
+    ap.add_argument("--exec-at", default="open", choices=["open", "close"],
+                    help="fill entries/exits at the next open (default) or at the signal bar's close")
     ap.add_argument("--out", default="reports/SWING_REPORT.md")
     args = ap.parse_args(argv)
 
@@ -246,7 +250,7 @@ def main(argv: list[str] | None = None) -> int:
             setups = combo.split("+")
             for rk in [float(x) for x in args.risk.split(",")]:
                 res = backtest(frames, setups, args.capital, rk, args.weekly_cap, args.max_hold,
-                               args.cost_bps, args.max_positions)
+                               args.cost_bps, args.max_positions, args.exec_at)
                 for label, (s, e) in {"IS": (None, IS_END), "OOS": (OOS_START, None)}.items():
                     st = stats(res["equity"], res["trades"], s, e)
                     if st:

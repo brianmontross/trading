@@ -846,7 +846,33 @@ document.getElementById('sortBy').addEventListener('change',e=>{sortKey=e.target
 </script></body></html>"""
 
 
-def build_html(strategies: list[dict], out_path: Path) -> None:
+def _plotlyjs_version() -> str:
+    """Version of the plotly.js bundled with the installed plotly package."""
+    import re as _re
+    m = _re.search(r"plotly\.js v(\d+\.\d+\.\d+)", get_plotlyjs()[:2000])
+    return m.group(1) if m else "2.35.2"
+
+
+def _weekly_prices(p: dict) -> dict:
+    """Aggregate a daily candle payload to weekly OHLCV (for --light)."""
+    df = pd.DataFrame({k: p[k] for k in ("open", "high", "low", "close", "volume")},
+                      index=pd.to_datetime(p["dates"]))
+    w = df.resample("W-FRI").agg({"open": "first", "high": "max", "low": "min",
+                                   "close": "last", "volume": "sum"}).dropna()
+    out = {"dates": w.index.strftime("%Y-%m-%d").tolist()}
+    out.update({k: w[k].round(2).tolist() for k in w.columns})
+    return out
+
+
+def _thin_equity(eq: dict, step: int = 5) -> dict:
+    """Keep every ``step``-th equity point plus the last (for --light)."""
+    n = len(eq.get("dates", []))
+    keep = list(range(0, n, step)) + ([n - 1] if n and (n - 1) % step else [])
+    return {k: [v[i] for i in keep] if isinstance(v, list) and len(v) == n else v
+            for k, v in eq.items()}
+
+
+def build_html(strategies: list[dict], out_path: Path, light: bool = False) -> None:
     # Embed each ticker's candles ONCE (shared map) — keeps big sweeps small.
     prices: dict[str, dict] = {}
     for s in strategies:
@@ -854,8 +880,10 @@ def build_html(strategies: list[dict], out_path: Path) -> None:
         if tk and tk not in prices:
             payload = _price_payload(s.get("_data_file"), tk)
             if payload:
-                prices[tk] = payload
+                prices[tk] = _weekly_prices(payload) if light else payload
         s.pop("_data_file", None)
+        if light and isinstance(s.get("equity"), dict):
+            s["equity"] = _thin_equity(s["equity"])
 
     data_json = json.dumps(strategies).replace("</", "<\\/")
     prices_json = json.dumps(prices).replace("</", "<\\/")
@@ -864,7 +892,10 @@ def build_html(strategies: list[dict], out_path: Path) -> None:
             .replace("__DATA__", data_json)
             .replace("__PRICES__", prices_json)
             .replace("__CLASSORDER__", class_json)
-            .replace("__PLOTLYJS__", get_plotlyjs()))
+            .replace("__PLOTLYJS__", "" if light else get_plotlyjs()))
+    if light:  # load plotly from the CDN instead of inlining ~4.5 MB of JS
+        cdn = f"https://cdn.jsdelivr.net/npm/plotly.js-dist-min@{_plotlyjs_version()}/plotly.min.js"
+        html = html.replace("<script></script>", f'<script src="{cdn}"></script>', 1)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text(html, encoding="utf-8")
 
@@ -879,6 +910,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--results", nargs="*",
                         help="Explicit results.json paths (overrides --results-dir).")
     parser.add_argument("--out", default="reports/dashboard.html", help="Output HTML path.")
+    parser.add_argument("--light", action="store_true",
+                        help="Small file for phones/web viewers: weekly candles, thinned equity "
+                             "curves, plotly loaded from a CDN (needs internet to view).")
     args = parser.parse_args(argv)
 
     strategies = collect_strategies(args)
@@ -886,7 +920,7 @@ def main(argv: list[str] | None = None) -> int:
     n_strat = len(strategies) - n_port
     if not strategies:
         print(f"No results found in {args.results_dir or args.results}. Run a backtest first.")
-    build_html(strategies, Path(args.out))
+    build_html(strategies, Path(args.out), light=args.light)
     print(f"Dashboard saved to: {args.out}  ({n_strat} strategies, {n_port} portfolios)")
     print("Open it by double-clicking — it works fully offline (no internet needed).")
     return 0

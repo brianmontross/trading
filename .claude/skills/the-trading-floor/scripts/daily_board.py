@@ -332,6 +332,49 @@ def money(x: float) -> str:
     return f"${x:,.2f}"
 
 
+def paper_section(data_dir: Path) -> str:
+    """Forward test: every board signal logged as a pretend trade (paper_trade.py)."""
+    import paper_trade as pt
+    if not pt.LEDGER.exists():
+        return ""
+    led = pt.load_ledger()
+    sm = pt.summary(led)
+    since = sm["since"] or "-"
+    kp = [("Paper equity", money(sm["equity"])), ("Closed", str(sm["closed"])),
+          ("Win rate", f"{sm['win_rate_pct']:.0f}%" if sm["win_rate_pct"] is not None else "-"),
+          ("Avg R / total R", f"{sm['avg_r']:+.2f} / {sm['total_r']:+.2f}" if sm["avg_r"] is not None else "-"),
+          ("Open / waiting", f"{sm['open']} / {sm['pending']}")]
+    kp_html = "".join(f'<div class="kpi"><div class="l">{E(a)}</div><div class="v num">{E(b)}</div></div>' for a, b in kp)
+    rows = []
+    for r in led[led.status.isin(["open", "pending"])].itertuples():
+        last = np.nan
+        try:
+            last = float(pd.read_parquet(data_dir / f"{r.ticker}.parquet")["Close"].iloc[-1])
+        except Exception:  # noqa: BLE001 - a missing file just leaves the mark blank
+            pass
+        if r.status == "open":
+            per = r.entry_price - r.stop
+            now_r = f"{(last - r.entry_price) / per:+.2f}R" if per > 0 and last == last else "-"
+            what = f"in at {money(r.entry_price)} ({r.entry_date}), stop {money(r.stop)}" + \
+                   (f", target {money(r.target)}" if r.target == r.target else "")
+        else:
+            now_r = "-"
+            what = (f"buy limit {money(r.limit)}, stop {money(r.stop)}" if r.strategy == "sd-demand"
+                    else "buys at the next open")
+        rows.append(f'<tr><td>{E(r.ticker)}</td><td>{E(r.strategy)}</td><td>{E(r.status)}</td>'
+                    f'<td>{E(what)}</td><td class="num">{now_r}</td></tr>')
+    closed = led[led.status == "closed"].sort_values("exit_date", ascending=False).head(10)
+    for r in closed.itertuples():
+        rows.append(f'<tr><td>{E(r.ticker)}</td><td>{E(r.strategy)}</td><td>closed {E(r.exit_date)}</td>'
+                    f'<td>{E(r.exit_reason)}: {money(r.entry_price)} &rarr; {money(r.exit_price)}</td>'
+                    f'<td class="num">{r.r_multiple:+.2f}R</td></tr>')
+    body = "".join(rows) or '<tr><td colspan="5" class="muted">No trades yet.</td></tr>'
+    return f"""<section><h2>Paper trading (forward test since {E(since)})</h2>
+<p class="sub">Every signal on this board is logged as a pretend trade before the outcome is known, then marked to real prices each evening: $500 paper account, {pt.RISK:.1%} risk, same stops and exits as the backtests. This is the honest check on whether the edge holds going forward. Judge it after 30+ closed trades, not a handful.</p>
+<div class="kpis">{kp_html}</div>
+<div class="tbl"><table><tr><th>Ticker</th><th>Rule</th><th>Status</th><th>Detail</th><th>R</th></tr>{body}</table></div></section>"""
+
+
 def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budget, per_trade, sd=()) -> str:
     from zoneinfo import ZoneInfo
     now = datetime.now(ZoneInfo("America/New_York")).strftime("%b %d, %Y %-I:%M %p ET")
@@ -453,6 +496,7 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
 <section><h2>Close to triggering (watch tomorrow)</h2><div class="tbl"><table><tr><th>Ticker</th><th>Close</th><th>What would trigger</th></tr>{near_html}</table></div></section>
 <section><h2>Breaking down (avoid, or sell if held)</h2><div class="tbl"><table><tr><th>Ticker</th><th>Close</th><th>Why</th></tr>{brk_html}</table></div></section>
 <section><h2>Market backdrop (best-tested of the 50 ideas)</h2><div class="tbl"><table><tr><th>Idea</th><th>Says now</th><th>Sharpe since 2018</th></tr>{bd_html}</table></div></section>
+{paper_section(Path(args.data_dir))}
 <footer>
 <div><b>How this was tested.</b> Swing system (pullback + breakout, {args.risk:.1%} risk per trade, 5% weekly cap, cash account): about 4% a year in 2017&ndash;21 and 11&ndash;12% a year in 2022&ndash;26 after costs, with roughly half of weeks up and worst drops of 16&ndash;28%. Nightly moves after a signal average about +0.1%: too small to trade overnight alone.</div>
 <div>Rules-based research from backtested setups. Not personal financial advice; it never places orders.</div>

@@ -93,11 +93,16 @@ def first_touch(df: pd.DataFrame, zones: pd.DataFrame) -> pd.DataFrame:
 
 def backtest(frames: dict[str, pd.DataFrame], capital: float, risk_pct: float, weekly_cap: float,
              cost_bps: float, trend: bool, max_positions: int = 5, min_avg_vol: float = 0.0,
-             market_filter: bool = False, data_dir: str = "data") -> dict:
+             market_filter: bool = False, data_dir: str = "data", target_pct: float = 0.0,
+             max_hold: int | None = None) -> dict:
     """``min_avg_vol``: skip names whose 50-day average volume (before the fill day) is below it
     (the book: 'trade at least 1 million shares per day on average').
     ``market_filter``: only take fills when SPY closed above its 200-day average the day before
-    (the book: 'time your stock trades with the trend of the S&P')."""
+    (the book: 'time your stock trades with the trend of the S&P').
+    ``target_pct``: sell at entry x (1 + target_pct) instead of the R-multiple target (the book's
+    position-trading exit, 'make 20-30% on a stock and then I am out'). ``max_hold``: override
+    MAX_HOLD (0 = no time exit)."""
+    hold_limit = MAX_HOLD if max_hold is None else max_hold
     cal = pd.DatetimeIndex(sorted(set().union(*[df.index for df in frames.values()])))
     per, fills_by_day = {}, {}
     spy_ok = None
@@ -161,7 +166,7 @@ def backtest(frames: dict[str, pd.DataFrame], capital: float, risk_pct: float, w
                 close_pos(t, min(p["stop"], o), i, "stop")
             elif h >= p["target"]:
                 close_pos(t, max(p["target"], o), i, "target")
-            elif i - p["i"] >= MAX_HOLD:
+            elif hold_limit and i - p["i"] >= hold_limit:
                 close_pos(t, cl, i, "time")
             else:
                 p["last"] = cl
@@ -186,7 +191,8 @@ def backtest(frames: dict[str, pd.DataFrame], capital: float, risk_pct: float, w
                     continue
                 cost = sh * entry * (1 + c)
                 state["cash"] -= cost
-                positions[t] = {"sh": sh, "stop": stop, "target": entry + TARGET_R * (entry - stop), "cost": cost,
+                tgt = entry * (1 + target_pct) if target_pct else entry + TARGET_R * (entry - stop)
+                positions[t] = {"sh": sh, "stop": stop, "target": tgt, "cost": cost,
                                 "i": i, "last": entry,
                                 "rec": {"ticker": t, "entry_date": day.date().isoformat(), "entry_price": round(entry, 4),
                                         "stop": round(stop, 4), "shares": round(sh, 4),

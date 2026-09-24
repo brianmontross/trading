@@ -86,3 +86,30 @@ Variants fixed before running. Stop placement is still not from the book.
 | etfs | I. + low-volume base (pages 11-15) | OOS | -0.85 | -0.0 | -29.48 | 45.5 | 50.0 | 201 | 41.3 | 0.98 | 6.8 |
 | etfs | J. low-volume base + opposing supply target | IS | 3.63 | 0.36 | -34.61 | 50.5 | 57.9 | 842 | 43.9 | 1.11 | 8.0 |
 | etfs | J. low-volume base + opposing supply target | OOS | -1.94 | -0.08 | -31.03 | 47.6 | 50.0 | 222 | 38.3 | 0.93 | 7.8 |
+
+## Book rules from pages 6-10, one at a time and combined (limit entry, stop 0.75 ATR under the area)
+
+Variants fixed before running. Stop placement is still not from the book.
+
+| universe | variant | window | cagr_pct | sharpe | max_dd_pct | pct_weeks_up | pct_months_up | trades | win_rate_pct | profit_factor | avg_hold_days |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | A. book pages 1-5 (move-high target) | IS | 7.09 | 0.59 | -31.25 | 53.5 | 58.3 | 995 | 46.3 | 1.2 | 7.2 |
+| all | A. book pages 1-5 (move-high target) | OOS | 9.56 | 0.65 | -32.33 | 54.5 | 58.9 | 362 | 44.8 | 1.27 | 7.3 |
+| all | K. BUY STOP entry, target = move high, no time exit | IS | 3.82 | 0.47 | -18.78 | 53.6 | 57.5 | 472 | 55.7 | 1.27 | 18.3 |
+| all | K. BUY STOP entry, target = move high, no time exit | OOS | -6.04 | -0.47 | -30.96 | 50.4 | 44.6 | 178 | 46.6 | 0.78 | 14.7 |
+| all | L. BUY STOP + target = next supply, no time exit | IS | 4.34 | 0.5 | -28.99 | 53.5 | 59.6 | 398 | 54.5 | 1.35 | 24.6 |
+| all | L. BUY STOP + target = next supply, no time exit | OOS | 2.2 | 0.25 | -19.04 | 51.2 | 48.2 | 107 | 40.2 | 1.19 | 22.0 |
+| all | M. BUY STOP + trailing stop only (no target, no time exit) | IS | 6.33 | 0.61 | -21.79 | 53.5 | 57.5 | 541 | 41.4 | 1.43 | 21.8 |
+| all | M. BUY STOP + trailing stop only (no target, no time exit) | OOS | -1.31 | -0.02 | -33.09 | 54.1 | 48.2 | 194 | 36.1 | 0.97 | 20.0 |
+| all | N. limit entry (A) with no time exit | IS | 6.52 | 0.55 | -30.14 | 53.8 | 59.2 | 625 | 40.0 | 1.22 | 13.1 |
+| all | N. limit entry (A) with no time exit | OOS | 1.51 | 0.17 | -40.96 | 50.0 | 53.6 | 224 | 35.3 | 1.05 | 12.7 |
+| etfs | A. book pages 1-5 (move-high target) | IS | 6.85 | 0.61 | -26.31 | 52.5 | 58.3 | 849 | 46.9 | 1.21 | 7.0 |
+| etfs | A. book pages 1-5 (move-high target) | OOS | -0.62 | 0.02 | -35.86 | 51.2 | 55.4 | 241 | 41.9 | 0.98 | 7.0 |
+| etfs | K. BUY STOP entry, target = move high, no time exit | IS | 2.74 | 0.36 | -18.76 | 51.9 | 58.3 | 440 | 56.6 | 1.19 | 17.5 |
+| etfs | K. BUY STOP entry, target = move high, no time exit | OOS | -6.34 | -0.66 | -33.41 | 48.4 | 39.3 | 118 | 45.8 | 0.61 | 13.8 |
+| etfs | L. BUY STOP + target = next supply, no time exit | IS | 1.97 | 0.26 | -36.8 | 52.0 | 53.9 | 355 | 52.1 | 1.15 | 25.6 |
+| etfs | L. BUY STOP + target = next supply, no time exit | OOS | 1.96 | 0.24 | -25.19 | 54.5 | 57.1 | 98 | 48.0 | 1.2 | 22.9 |
+| etfs | M. BUY STOP + trailing stop only (no target, no time exit) | IS | 5.52 | 0.56 | -28.23 | 52.0 | 57.9 | 478 | 41.2 | 1.34 | 21.4 |
+| etfs | M. BUY STOP + trailing stop only (no target, no time exit) | OOS | 4.72 | 0.48 | -16.61 | 52.8 | 48.2 | 109 | 42.2 | 1.42 | 20.4 |
+| etfs | N. limit entry (A) with no time exit | IS | 8.0 | 0.72 | -26.32 | 55.2 | 58.8 | 524 | 42.0 | 1.32 | 13.5 |
+| etfs | N. limit entry (A) with no time exit | OOS | 4.64 | 0.4 | -27.83 | 54.9 | 57.1 | 115 | 33.9 | 1.22 | 15.8 |

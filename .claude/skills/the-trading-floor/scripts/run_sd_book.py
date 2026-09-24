@@ -174,6 +174,23 @@ def entries_for(df: pd.DataFrame, style: str, buffer: float, opts: dict | None =
                 tgt = z["move_high"]
             return tgt if (tgt - z["top"]) >= PM_MULT * (z["top"] - z["bottom"]) else None
 
+        if opts.get("entry") == "buystop":
+            # 'automated buy stop order': after the touch bar closes back inside/above the area,
+            # rest a buy stop just above that bar's high for up to 3 bars; cancel on a close below.
+            if c[t] < z["bottom"]:
+                continue
+            level = h[t] * 1.001
+            for r in range(t + 1, min(t + 4, len(df))):
+                if c[r - 1] < z["bottom"]:
+                    break
+                if h[r] >= level:
+                    entry = max(o[r], level)
+                    tgt = target_for(r, entry)
+                    if tgt is not None and tgt > entry:
+                        ev.append({"i": r, "price": entry, "stop": z["bottom"] - buffer * z["atr"],
+                                   "target": tgt, "score": z["strength"]})
+                    break
+            continue
         if style == "limit":
             if o[t] < z["bottom"]:
                 continue
@@ -198,8 +215,12 @@ def entries_for(df: pd.DataFrame, style: str, buffer: float, opts: dict | None =
 def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max_positions=5, opts=None):
     cal = pd.DatetimeIndex(sorted(set().union(*[df.index for df in frames.values()])))
     by_day, px = {}, {}
+    opts = opts or {}
+    trail = opts.get("exit") == "trail"
+    max_hold = opts.get("max_hold", MAX_HOLD)
     for t, df in frames.items():
         d = df.reset_index()
+        d["ATR"] = ind.atr(d["High"], d["Low"], d["Close"], 14)
         px[t] = d.set_index("Date").reindex(cal)
         for e in entries_for(d, style, buffer, opts):
             if e["i"] < len(d):
@@ -233,14 +254,20 @@ def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max
             o, h, l, cl = (px[t][k].iat[i] for k in ("Open", "High", "Low", "Close"))
             if np.isnan(o) or p["i"] == i:
                 continue
+            if trail:  # chandelier: highest close since entry - 3 x ATR (prior bar); only ratchets up
+                a_prev = px[t]["ATR"].iat[i - 1]
+                if not np.isnan(a_prev):
+                    p["stop"] = max(p["stop"], p["hc"] - 3.0 * a_prev)
             if l <= p["stop"]:
-                close(t, min(p["stop"], o), i, "stop")
-            elif h >= p["target"]:
+                close(t, min(p["stop"], o), i, "trail" if trail and p["stop"] > p["init_stop"] else "stop")
+            elif not trail and h >= p["target"]:
                 close(t, max(p["target"], o), i, "target")
-            elif i - p["i"] >= MAX_HOLD:
+            elif max_hold and i - p["i"] >= max_hold:
                 close(t, cl, i, "time")
             else:
                 p["last"] = cl
+                if not np.isnan(cl):
+                    p["hc"] = max(p["hc"], cl)
         if st["wk"] > -weekly_cap * week_eq:
             eq = mark(i - 1) if i else capital
             for score, t, e in sorted(by_day.get(day, []), key=lambda x: -x[0]):
@@ -260,14 +287,15 @@ def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max
                     continue
                 cost = sh * entry * (1 + c)
                 st["cash"] -= cost
-                pos[t] = {"sh": sh, "stop": e["stop"], "target": e["target"], "cost": cost, "i": i, "last": entry,
+                pos[t] = {"sh": sh, "stop": e["stop"], "init_stop": e["stop"], "hc": entry,
+                          "target": e["target"], "cost": cost, "i": i, "last": entry,
                           "rec": {"ticker": t, "entry_date": day.date().isoformat(), "entry_price": round(entry, 4),
                                   "stop": round(e["stop"], 4), "target": round(e["target"], 4),
                                   "risk_$": round(sh * (entry - e["stop"]), 2)}}
                 # Same-bar outcome after entering (conservative: stop before target).
                 if l <= e["stop"]:
                     close(t, e["stop"], i, "stop")
-                elif e["price"] is None and h >= e["target"]:
+                elif e["price"] is None and not trail and h >= e["target"]:
                     close(t, e["target"], i, "target")
                 elif not np.isnan(cl):
                     pos[t]["last"] = cl
@@ -308,6 +336,10 @@ VARIANTS = {
     "H. FULL BOOK with trend instead: B + C + E + F": {"target": "opposing", "original": True, "htf": "trend", "max_base": 3},
     "I. + low-volume base (pages 11-15)": {"low_vol_base": True},
     "J. low-volume base + opposing supply target": {"low_vol_base": True, "target": "opposing"},
+    "K. BUY STOP entry, target = move high, no time exit": {"entry": "buystop", "max_hold": 0},
+    "L. BUY STOP + target = next supply, no time exit": {"entry": "buystop", "target": "opposing", "max_hold": 0},
+    "M. BUY STOP + trailing stop only (no target, no time exit)": {"entry": "buystop", "exit": "trail", "max_hold": 0},
+    "N. limit entry (A) with no time exit": {"max_hold": 0},
 }
 
 

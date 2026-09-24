@@ -84,16 +84,16 @@ IDEAS: list[Idea] = [
     Idea(19, "ewj_stoch_bounce", "Mean reversion", "Japan equities: stochastic oversold cross-up buy.", "EWJ", "stoch_reversion", {}),
     Idea(20, "btc_crash_buy", "Mean reversion", "Bitcoin: buy a 15% 5-day crash, hold 10 days.", "BTC-USD", "crash_buy", {}, 10.0),
     # ---------------- Volatility regime ----------------
-    Idea(21, "spy_vix_contango", "Volatility", "S&P 500 only while VIX < VIX3M (calm term structure).", "SPY", "vix_term_filter", {"side": 1}),
-    Idea(22, "spy_vix_spike_buy", "Volatility", "Buy S&P 500 for 5 days when VIX spikes 20% above its 10-day average.", "SPY", "vix_spike_buy", {}),
-    Idea(23, "short_vol_carry", "Volatility", "SHORT VIX futures ETF (VIXY) in steep contango (VIX/VIX3M < 0.95).", "VIXY", "vix_term_filter", {"threshold": 0.95, "side": -1}, 10.0),
+    Idea(21, "spy_calm_vol_curve", "Volatility", "S&P 500 only while short-term VIX futures lag mid-term ones (VIXY/VIXM below its 20-day avg: calm term structure).", "SPY", "ratio_filter", {"num": "VIXY", "den": "VIXM", "sma": 20, "invert": 1}),
+    Idea(22, "spy_vol_spike_buy", "Volatility", "Buy S&P 500 for 5 days when the VIX futures ETF (VIXY) spikes 20% above its 10-day average.", "SPY", "vix_spike_buy", {"ref": "VIXY"}),
+    Idea(23, "short_vol_carry", "Volatility", "SHORT the VIX futures ETF (VIXY) while the vol curve is calm (VIXY/VIXM below its 20-day avg).", "VIXY", "ratio_filter", {"num": "VIXY", "den": "VIXM", "sma": 20, "invert": 1, "side": -1}, 10.0),
     Idea(24, "qqq_vol_gate", "Volatility", "Nasdaq-100 trend, but sit out when realized vol > 20% (entry gate, unsized).", "QQQ", "vol_gate_trend", {}),
     # ---------------- Cross-asset / macro signals ----------------
     Idea(25, "tlt_flight_to_safety", "Cross-asset", "Hold Treasuries only while stocks (SPY) are below their 50-day.", "TLT", "ref_trend_filter", {"ref": "SPY", "sma": 50, "invert": 1}),
     Idea(26, "spy_credit_signal", "Cross-asset", "Hold S&P 500 while junk bonds outperform Treasuries (HYG/IEF rising).", "SPY", "ratio_filter", {"num": "HYG", "den": "IEF", "sma": 50}),
-    Idea(27, "spy_copper_gold", "Cross-asset", "Hold S&P 500 while copper outperforms gold (growth > fear).", "SPY", "ratio_filter", {"num": "HG_F", "den": "GC_F", "sma": 50}),
+    Idea(27, "spy_copper_gold", "Cross-asset", "Hold S&P 500 while copper outperforms gold (CPER/GLD rising: growth > fear).", "SPY", "ratio_filter", {"num": "CPER", "den": "GLD", "sma": 50}),
     Idea(28, "eem_weak_dollar", "Cross-asset", "Hold emerging markets while the dollar is below its 100-day.", "EEM", "ref_trend_filter", {"ref": "UUP", "sma": 100, "invert": 1}),
-    Idea(29, "xlf_yield_curve", "Cross-asset", "Hold banks while the 10y-3m yield curve is steepening.", "XLF", "ratio_filter", {"num": "TNX", "den": "IRX", "sma": 60, "mode": "diff"}),
+    Idea(29, "xlf_rising_rates", "Cross-asset", "Hold banks while rates are rising (IEF below its 60-day average).", "XLF", "ref_trend_filter", {"ref": "IEF", "sma": 60, "invert": 1}),
     Idea(30, "gld_breakeven", "Cross-asset", "Hold gold while inflation expectations rise (TIP/IEF rising).", "GLD", "ratio_filter", {"num": "TIP", "den": "IEF", "sma": 50}),
     Idea(31, "iwm_relative_strength", "Cross-asset", "Hold small caps only while they outperform large caps (IWM/SPY).", "IWM", "ratio_filter", {"num": "IWM", "den": "SPY", "sma": 100}),
     Idea(32, "qqq_semis_lead", "Cross-asset", "Hold Nasdaq-100 while semiconductors lead it (SMH/QQQ rising).", "QQQ", "ratio_filter", {"num": "SMH", "den": "QQQ", "sma": 50}),
@@ -152,7 +152,7 @@ def window_stats(r: pd.Series, exposure: pd.Series, trades: int) -> dict:
         "cagr_pct": round(float((eq.iloc[-1] ** (1 / years) - 1) * 100), 2) if len(r) else 0.0,
         "vol_pct": round(float(r.std(ddof=1) * math.sqrt(TRADING_DAYS) * 100), 2) if len(r) > 2 else 0.0,
         "sharpe": round(sharpe(r), 3),
-        "sharpe_ci95": [round(lo, 2), round(hi, 2)],
+        "sharpe_ci95": [round(float(lo), 2), round(float(hi), 2)],
         "max_dd_pct": round(float((eq / eq.cummax() - 1).min() * 100), 2) if len(r) else 0.0,
     }
 

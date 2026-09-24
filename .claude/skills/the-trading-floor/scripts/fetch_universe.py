@@ -21,7 +21,7 @@ import fetch_data  # noqa: E402
 TRADED = [
     "SPY", "QQQ", "IWM", "TLT", "IEF", "GLD", "SLV", "USO", "UUP", "FXY", "FXE", "DBA", "CPER",
     "XLE", "XLU", "XLK", "XLF", "XLY", "XLP", "XLV", "XLI", "XLB", "EWJ", "EEM", "EFA", "VNQ",
-    "DBC", "HYG", "TIP", "SMH", "VIXY", "KO", "PEP", "BTC-USD", "ETH-USD",
+    "DBC", "HYG", "TIP", "SMH", "VIXY", "VIXM", "KO", "PEP", "BTC-USD", "ETH-USD",
     "EWG", "EWU", "EWC", "EWA", "EWZ", "FXI", "EWY", "EWT", "EWW", "INDA",
 ]
 # Signal-only references: alias -> Yahoo symbol.

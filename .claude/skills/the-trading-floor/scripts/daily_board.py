@@ -44,19 +44,139 @@ from swing_scan import DIVIDEND_PAYERS, holding_plan  # noqa: E402
 E = html.escape
 
 
-def spark(closes: pd.Series, stop: float | None = None, w: int = 120, h: int = 34) -> str:
-    """Inline SVG sparkline of recent closes, with an optional dashed stop line."""
-    y = closes.to_numpy(dtype=float)
-    lo, hi = float(min(y.min(), stop if stop else y.min())), float(max(y.max(), stop if stop else y.max()))
-    rng = hi - lo or 1.0
-    pts = " ".join(f"{i * (w - 4) / (len(y) - 1) + 2:.1f},{h - 3 - (v - lo) / rng * (h - 6):.1f}" for i, v in enumerate(y))
-    last_x, last_y = w - 2, h - 3 - (y[-1] - lo) / rng * (h - 6)
-    stop_line = ""
-    if stop:
-        sy = h - 3 - (stop - lo) / rng * (h - 6)
-        stop_line = f'<line x1="2" x2="{w-2}" y1="{sy:.1f}" y2="{sy:.1f}" class="sp-stop"/>'
-    return (f'<svg class="spark" viewBox="0 0 {w} {h}" width="{w}" height="{h}" aria-hidden="true">{stop_line}'
-            f'<polyline points="{pts}" class="sp-line"/><circle cx="{last_x:.1f}" cy="{last_y:.1f}" r="2.4" class="sp-dot"/></svg>')
+OHLC = ["Date", "Open", "High", "Low", "Close"]
+
+
+def fmt_px(p: float) -> str:
+    return f"{p:,.0f}" if p >= 1000 else f"{p:.2f}" if p >= 1 else f"{p:.3f}"
+
+
+def ohlc_upto(sym: str, data_dir: Path, n: int = 60, asof=None) -> pd.DataFrame | None:
+    """Last n daily bars of a ticker, never past the board's as-of date (causal)."""
+    p = data_dir / f"{sym}.parquet"
+    if not p.exists():
+        return None
+    df = pd.read_parquet(p, columns=OHLC)
+    df["Date"] = pd.to_datetime(df["Date"])
+    cut = asof or ASOF
+    if cut is not None:
+        df = df[df["Date"] <= pd.Timestamp(cut)]
+    return df.tail(n).reset_index(drop=True) if len(df) else None
+
+
+def candles(df: pd.DataFrame | None, lines=(), zone=None, marks=(), vline=None, label: str = "",
+            w: int = 340, h: int = 132) -> str:
+    """Compact inline-SVG daily candlestick chart.
+
+    lines: (price, text, kind) with kind in st (stop) / en (entry, limit, cost) / tg (target) / ma (average)
+    zone:  (low, high, first_date) shaded band from first_date to the right edge
+    marks: (date, price, kind) with kind in in / win / loss  (entry / exit triangles)
+    vline: date of a dotted vertical marker (a signal day)
+    Colors come from the page's CSS tokens, so the chart follows light and dark mode.
+    """
+    if df is None or len(df) < 2:
+        return ""
+    df = df.reset_index(drop=True)
+    o, hi, lo, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    dates = pd.to_datetime(df["Date"])
+    G, T, B = 74, 6, 16  # right label gutter, top pad, bottom date strip
+    pw, ph = w - G - 4, h - T - B
+    lines = [(float(p), t, k) for p, t, k in lines if p is not None and p == p and p > 0]
+    extra = [p for p, _, _ in lines] + ([zone[0], zone[1]] if zone else []) + [p for _, p, _ in marks if p == p]
+    ymin, ymax = min([lo.min(), *extra]), max([hi.max(), *extra])
+    pad = (ymax - ymin) * 0.05 or ymax * 0.01 or 1.0
+    ymin, ymax = ymin - pad, ymax + pad
+    Y = lambda v: T + (ymax - v) / (ymax - ymin) * ph  # noqa: E731
+    n = len(df)
+    step = pw / n
+    X = lambda i: 2 + step * (i + 0.5)  # noqa: E731
+    bw = max(1.0, step * 0.62)
+
+    def xi(d) -> int | None:
+        d = pd.Timestamp(d)
+        k = int(dates.searchsorted(d))
+        return k if k < n else None
+
+    parts = [f'<line class="ax" x1="2" x2="{2 + pw:.1f}" y1="{T + ph:.1f}" y2="{T + ph:.1f}"/>']
+    if zone:
+        k = xi(zone[2]) if zone[2] is not None else 0
+        x0 = 2 if k is None or k == 0 else X(k) - step / 2
+        parts.append(f'<rect class="zn" x="{x0:.1f}" y="{Y(zone[1]):.1f}" width="{2 + pw - x0:.1f}" '
+                     f'height="{max(Y(zone[0]) - Y(zone[1]), 1.5):.1f}"/>')
+    if vline is not None and (k := xi(vline)) is not None:
+        parts.append(f'<line class="vl" x1="{X(k):.1f}" x2="{X(k):.1f}" y1="{T}" y2="{T + ph:.1f}"/>')
+    wick = {"u": [], "d": []}
+    body = {"u": [], "d": []}
+    for i in range(n):
+        s = "u" if c[i] >= o[i] else "d"
+        x = X(i)
+        wick[s].append(f"M{x:.1f} {Y(hi[i]):.1f}V{Y(lo[i]):.1f}")
+        top, bot = Y(max(o[i], c[i])), Y(min(o[i], c[i]))
+        body[s].append(f"M{x - bw / 2:.1f} {top:.1f}h{bw:.1f}v{max(bot - top, 0.8):.1f}h{-bw:.1f}z")
+    for s in ("u", "d"):
+        if wick[s]:
+            parts.append(f'<path class="w{s}" d="{"".join(wick[s])}"/><path class="b{s}" d="{"".join(body[s])}"/>')
+    # Horizontal level lines + right-gutter labels (nudged apart so they never overlap).
+    labs = [(Y(p), f"{t} {fmt_px(p)}", k) for p, t, k in lines]
+    for y, _, k in labs:
+        parts.append(f'<line class="{k}" x1="2" x2="{2 + pw:.1f}" y1="{y:.1f}" y2="{y:.1f}"/>')
+    labs.append((Y(c[-1]), f"Last {fmt_px(c[-1])}", "lc"))
+    labs.sort(key=lambda r: r[0])
+    ys = [r[0] for r in labs]
+    gap, lo_y, hi_y = 11.0, T + 4, T + ph - 1
+    for i in range(len(ys)):
+        ys[i] = max(ys[i], lo_y if i == 0 else ys[i - 1] + gap)
+    for i in range(len(ys) - 1, -1, -1):
+        ys[i] = min(ys[i], hi_y if i == len(ys) - 1 else ys[i + 1] - gap)
+    for (y0, t, k), y in zip(labs, ys):
+        parts.append(f'<text class="t-{k}" x="{w - G + 2}" y="{y + 3.5:.1f}">{E(t)}</text>')
+    for d, p, k in marks:
+        if (i := xi(d)) is None or p != p:
+            continue
+        x, y = X(i), Y(p)
+        tri = (f"M{x:.1f} {y:.1f}l-5 9h10z" if k == "in" else f"M{x:.1f} {y:.1f}l-5 -9h10z")
+        parts.append(f'<path class="mk-{k}" d="{tri}"/>')
+    d0, d1 = dates.iloc[0], dates.iloc[-1]
+    parts.append(f'<text x="2" y="{h - 3}">{d0:%b %-d}</text>'
+                 f'<text x="{2 + pw:.1f}" y="{h - 3}" text-anchor="end">{d1:%b %-d}</text>')
+    aria = f"{label} daily candles {d0:%b %-d} to {d1:%b %-d}" + "".join(f", {t} {fmt_px(p)}" for p, t, _ in lines)
+    return (f'<svg class="cc" viewBox="0 0 {w} {h}" role="img" aria-label="{E(aria)}">'
+            + "".join(parts) + "</svg>")
+
+
+def equity_chart(led: pd.DataFrame, start: float, w: int = 340, h: int = 110) -> str:
+    """Step chart of paper equity after each closed trade (flat line + note before the first exit)."""
+    closed = led[led.status == "closed"].sort_values("exit_date")
+    pnl = pd.to_numeric(closed["pnl"], errors="coerce").fillna(0).to_numpy(float)
+    eq = np.concatenate([[start], start + np.cumsum(pnl)])
+    G, T, B = 74, 8, 16
+    pw, ph = w - G - 4, h - T - B
+    lo, hi = float(eq.min()), float(eq.max())
+    pad = max((hi - lo) * 0.1, start * 0.01)
+    lo, hi = lo - pad, hi + pad
+    Y = lambda v: T + (hi - v) / (hi - lo) * ph  # noqa: E731
+    n = len(eq)
+    X = lambda i: 2 + pw * i / n  # noqa: E731  (each level gets a run; the last one reaches the edge)
+    base = f'<line class="ma" x1="2" x2="{2 + pw}" y1="{Y(start):.1f}" y2="{Y(start):.1f}"/>'
+    if n == 1:
+        path = f"M2 {Y(start):.1f}H{2 + pw}"
+        note = f'<text x="{2 + pw / 2:.0f}" y="{Y(start) - 8:.1f}" text-anchor="middle">No closed trades yet</text>'
+        right, end_cls = "", "lc"
+    else:
+        path = f"M{X(0):.1f} {Y(eq[0]):.1f}" + "".join(f"H{X(i):.1f}V{Y(eq[i]):.1f}" for i in range(1, n)) + f"H{2 + pw}"
+        note = ""
+        right = f'<text x="{2 + pw:.1f}" y="{h - 3}" text-anchor="end">{E(str(closed.exit_date.iloc[-1]))}</text>'
+        end_cls = "tg" if eq[-1] >= start else "st"
+    yl = [Y(start), Y(eq[-1])]
+    if n > 1 and abs(yl[0] - yl[1]) < 11:
+        yl[1] = yl[0] + (11 if yl[1] >= yl[0] else -11)
+    labs = f'<text class="t-ma" x="{w - G + 2}" y="{yl[0] + 3.5:.1f}">Start ${start:,.0f}</text>'
+    if n > 1:
+        labs += f'<text class="t-{end_cls}" x="{w - G + 2}" y="{yl[1] + 3.5:.1f}">Now ${eq[-1]:,.2f}</text>'
+    x_left = f'<text x="2" y="{h - 3}">start</text>'
+    x_mid = f'<text x="{2 + pw / 2:.0f}" y="{h - 3}" text-anchor="middle">{n - 1} closed</text>'
+    return (f'<svg class="cc eq" viewBox="0 0 {w} {h}" role="img" aria-label="Paper equity after each closed trade: '
+            f'{n - 1} closed, now ${eq[-1]:,.2f}">{base}<path class="eqp" d="{path}"/>{note}{labs}{x_left}{x_mid}{right}</svg>')
 
 
 def analyze(t: str, df: pd.DataFrame, ideas_by_ticker: dict[str, list[str]]) -> dict:
@@ -72,7 +192,7 @@ def analyze(t: str, df: pd.DataFrame, ideas_by_ticker: dict[str, list[str]]) -> 
         "rsi2": float(f["rsi2"].iloc[-1]), "ibs": ibs, "down3": down3,
         "relvol": float(f["relvol"].iloc[-1]), "sma50": float(f["sma50"].iloc[-1]),
         "sma200": float(f["sma200"].iloc[-1]), "hi20c": float(f["hi20c"].iloc[-1]),
-        "chg1": float(r1.iloc[-1] * 100), "closes": c.iloc[-60:],
+        "chg1": float(r1.iloc[-1] * 100), "ohlc": df.reset_index()[OHLC].iloc[-60:],
         "avg_vol50": float(d["Volume"].iloc[-50:].mean()),
         "ideas": ideas_by_ticker.get(t, []), "setups": [],
     }
@@ -193,8 +313,9 @@ def main(argv: list[str] | None = None) -> int:
     if Path(args.holdings).exists():
         for r in pd.read_csv(args.holdings).itertuples():
             try:
-                p = holding_plan(r.symbol.upper(), float(r.quantity), float(r.cost_price), args.equity, data_dir)
-                p["closes"] = pd.read_parquet(data_dir / f"{p['symbol']}.parquet")["Close"].iloc[-60:]
+                p = holding_plan(r.symbol.upper(), float(r.quantity), float(r.cost_price), args.equity, data_dir,
+                                  getattr(r, "stop", None))
+                p["ohlc"] = ohlc_upto(p["symbol"], data_dir)
                 holds.append(p)
                 used += p["risk_to_stop_$"]
             except FileNotFoundError:
@@ -205,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         qty, lim, stp = float(qty), float(lim), float(stp)
         risk = qty * (lim - stp)
         used += risk
-        pend.append({"sym": sym, "qty": qty, "lim": lim, "stp": stp, "risk": risk,
+        pend.append({"sym": sym, "qty": qty, "lim": lim, "stp": stp, "risk": risk, "ohlc": ohlc_upto(sym, data_dir),
                      "right": int(per_trade / (lim - stp)) if lim > stp else 0})
 
     # Buy candidates (ranked like the backtest), sized with the remaining budget and buying power.
@@ -258,7 +379,14 @@ def main(argv: list[str] | None = None) -> int:
                 z["note"] = "Sized down to your buying power." if z["shares"] * z["buy_limit"] >= 5 else "Needs buying power."
             z["cost"] = z["shares"] * z["buy_limit"]
             z["risk"] = z["shares"] * (z["buy_limit"] - z["stop"])
-            z["closes"] = infos[z["ticker"]]["closes"] if z["ticker"] in infos else None
+            z["ohlc"] = infos[z["ticker"]]["ohlc"] if z["ticker"] in infos else None
+            z["zone"] = None
+            zz = run_sd.find_zones(frames[z["ticker"]].reset_index())  # re-find the zone for its band
+            if not zz.empty:
+                m = zz[np.isclose(zz.proximal.round(2), z["buy_limit"])]
+                if len(m):
+                    r = m.iloc[-1]
+                    z["zone"] = (float(r.distal), float(r.proximal), frames[z["ticker"]].index[int(r.created)])
             sd.append(z)
 
     page = render(args, asof, holds, pend, buys, near[:12], breakdowns, backdrop, used, budget, per_trade, sd)
@@ -317,8 +445,20 @@ h2{font-size:13px;text-transform:uppercase;letter-spacing:.08em;color:var(--mute
 .chip{font-size:12px;padding:2px 8px;border-radius:999px;background:var(--chip);color:var(--muted)}
 .chip.good{background:var(--up-bg);color:var(--up)}.chip.warn{background:var(--warn-bg);color:var(--warn)}
 .chip.info{background:var(--info-bg);color:var(--info)}
-.spark{max-width:100%;height:auto}.sp-line{fill:none;stroke:var(--accent);stroke-width:1.6}
-.sp-dot{fill:var(--accent)}.sp-stop{stroke:var(--down);stroke-width:1;stroke-dasharray:3 3}
+.cc{display:block;width:100%;max-width:520px;height:auto;overflow:visible}
+.cc text{font:500 10px var(--mono);fill:var(--muted)}
+.cc .ax{stroke:var(--line)}.cc .vl{stroke:var(--muted);stroke-dasharray:1 3}
+.cc .wu{stroke:var(--up)}.cc .wd{stroke:var(--down)}.cc .bu{fill:var(--up)}.cc .bd{fill:var(--down)}
+.cc .zn{fill:var(--accent);opacity:.16}
+.cc .st{stroke:var(--down);stroke-width:1.3;stroke-dasharray:5 3}.cc .en{stroke:var(--accent);stroke-width:1.3}
+.cc .tg{stroke:var(--up);stroke-width:1.3;stroke-dasharray:2 3}.cc .ma{stroke:var(--muted);stroke-dasharray:1 3}
+.cc .t-st{fill:var(--down);font-weight:600}.cc .t-en{fill:var(--accent);font-weight:600}
+.cc .t-tg{fill:var(--up);font-weight:600}.cc .t-lc{fill:var(--ink);font-weight:600}
+.cc .mk-in{fill:var(--accent);stroke:var(--surface);stroke-width:1}.cc .mk-win{fill:var(--up);stroke:var(--surface);stroke-width:1}
+.cc .mk-loss{fill:var(--down);stroke:var(--surface);stroke-width:1}
+.cc .eqp{fill:none;stroke:var(--accent);stroke-width:2}.cc.eq{max-width:420px}.eqcard{margin-top:10px}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px}
+.minis .card{gap:4px}
 .empty{color:var(--muted);background:var(--surface);border:1px dashed var(--line);border-radius:10px;padding:14px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}th{font-size:12px;color:var(--muted);font-weight:600}
@@ -332,7 +472,30 @@ def money(x: float) -> str:
     return f"${x:,.2f}"
 
 
-def paper_section(data_dir: Path) -> str:
+def paper_trade_chart(r, data_dir: Path, asof) -> str:
+    """Mini candle chart for one paper trade: signal day, entry/exit triangles, stop (and limit/target)."""
+    df = ohlc_upto(r.ticker, data_dir, n=100000, asof=asof)
+    if df is None:
+        return ""
+    sig = pd.Timestamp(r.signal_date)
+    i0 = max(int(df.Date.searchsorted(sig)) - 25, 0)
+    i1 = int(df.Date.searchsorted(pd.Timestamp(r.exit_date), side="right")) + 3 if r.status == "closed" else len(df)
+    df = df.iloc[i0:min(i1, len(df))].tail(50)
+    lines = [(r.stop, "Stop", "st")]
+    if r.status == "pending" and r.strategy == "sd-demand":
+        lines.append((r.limit, "Limit", "en"))
+    elif r.entry_price == r.entry_price:
+        lines.append((r.entry_price, "Entry", "en"))
+    lines.append((r.target, "Target", "tg"))
+    marks = []
+    if isinstance(r.entry_date, str) and r.entry_date:
+        marks.append((r.entry_date, r.entry_price, "in"))
+    if r.status == "closed":
+        marks.append((r.exit_date, r.exit_price, "win" if (r.pnl or 0) >= 0 else "loss"))
+    return candles(df, lines, marks=marks, vline=sig, label=f"{r.ticker} paper trade")
+
+
+def paper_section(data_dir: Path, asof=None) -> str:
     """Forward test: every board signal logged as a pretend trade (paper_trade.py)."""
     import paper_trade as pt
     if not pt.LEDGER.exists():
@@ -369,10 +532,27 @@ def paper_section(data_dir: Path) -> str:
                     f'<td>{E(r.exit_reason)}: {money(r.entry_price)} &rarr; {money(r.exit_price)}</td>'
                     f'<td class="num">{r.r_multiple:+.2f}R</td></tr>')
     body = "".join(rows) or '<tr><td colspan="5" class="muted">No trades yet.</td></tr>'
+    minis = []
+    shown = pd.concat([led[led.status == "open"], closed, led[led.status == "pending"]])
+    for r in shown.itertuples():
+        ch = paper_trade_chart(r, data_dir, asof)
+        if not ch:
+            continue
+        tail = (f"closed {r.exit_date} ({r.exit_reason}), {r.r_multiple:+.2f}R" if r.status == "closed"
+                else f"open since {r.entry_date}" if r.status == "open" else f"waiting to fill since {r.signal_date}")
+        minis.append(f'<div class="card"><div class="row"><span class="tk">{E(r.ticker)}</span>'
+                     f'<span class="muted">{E(r.strategy)}: {E(tail)}</span></div>{ch}</div>')
+    eq_note = ("Starts moving after the first paper trade closes." if sm["closed"] == 0
+               else "Paper equity after each closed trade, in exit order.")
+    charts = f"""<div class="card eqcard"><div class="row"><b>Paper equity</b><span class="muted">{E(eq_note)}</span></div>
+{equity_chart(led, pt.START_EQUITY)}</div>
+<p class="sub">Each chart: dotted line = the day the signal was logged; &#9650; = entry fill, &#9660; = exit (green win, red loss); red dashed = stop.</p>
+<div class="minis">{''.join(minis)}</div>"""
     return f"""<section><h2>Paper trading (forward test since {E(since)})</h2>
 <p class="sub">Every signal on this board is logged as a pretend trade before the outcome is known, then marked to real prices each evening: $500 paper account, {pt.RISK:.1%} risk, same stops and exits as the backtests. This is the honest check on whether the edge holds going forward. Judge it after 30+ closed trades, not a handful.</p>
 <div class="kpis">{kp_html}</div>
-<div class="tbl"><table><tr><th>Ticker</th><th>Rule</th><th>Status</th><th>Detail</th><th>R</th></tr>{body}</table></div></section>"""
+<div class="tbl"><table><tr><th>Ticker</th><th>Rule</th><th>Status</th><th>Detail</th><th>R</th></tr>{body}</table></div>
+{charts}</section>"""
 
 
 def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budget, per_trade, sd=()) -> str:
@@ -418,7 +598,7 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
         sell = h["action"].startswith("SELL")
         return f"""<div class="card {'sell' if sell else ''}"><div class="row"><span class="tk">{E(h['symbol'])}</span>
 <span class="num">{money(h['last_close'])} <span class="{'muted'}">({h['pnl_pct']:+.1f}% vs cost)</span></span></div>
-{spark(h['closes'], h['stop'])}
+{candles(h.get('ohlc'), [(h['stop'], 'Stop', 'st'), (h['cost'], 'Cost', 'en'), (h['sma50'], '50d', 'ma')], label=h['symbol'])}
 <div class="grid4"><div><span class="muted">Qty</span><b class="num">{h['qty']:g}</b></div>
 <div><span class="muted">Stop</span><b class="num">{money(h['stop'])}</b></div>
 <div><span class="muted">50-day exit</span><b class="num">{money(h['sma50'])}</b></div>
@@ -435,7 +615,7 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
         blocked = f'<div class="chip warn">{E(b["note"])}</div>' if b["status"] != "ok" or b["note"] else ""
         return f"""<div class="card buy"><div class="row"><span class="tk">{E(a['ticker'])}</span>
 <span class="muted">{label}</span><span class="num">{money(a['close'])} ({a['chg1']:+.1f}%)</span></div>
-{spark(a['closes'], b['stop'])}
+{candles(a['ohlc'], [(b['stop'], 'Stop', 'st'), (a['close'], 'Buy', 'en')], label=a['ticker'])}
 <div class="grid4"><div><span class="muted">Shares</span><b class="num">{b['shares']:.3f}</b></div>
 <div><span class="muted">Cost</span><b class="num">{money(b['cost'])}</b></div>
 <div><span class="muted">Stop</span><b class="num">{money(b['stop'])}</b></div>
@@ -449,7 +629,8 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
                         f'<div>{p["qty"]:g} sh @ {money(p["lim"])}, stop {money(p["stp"])}: risk <b>{money(p["risk"])}</b> '
                         f'({p["risk"] / args.equity:.1%} of account). '
                         + (f'Your {args.risk:.1%} rule allows <b>{p["right"]} shares</b>.' if p["risk"] > per_trade * 1.001 else 'Within your rule.')
-                        + '</div></div>' for p in pend)
+                        + '</div>' + candles(p.get("ohlc"), [(p["stp"], "Stop", "st"), (p["lim"], "Limit", "en")], label=p["sym"])
+                        + '</div>' for p in pend)
     near_html = "".join(f'<tr><td><b>{E(a["ticker"])}</b></td><td class="num">{money(a["close"])}</td>'
                         f'<td>{E("; ".join(a["near"]))}</td></tr>' for a in near) or '<tr><td colspan="3" class="muted">Nothing close to triggering.</td></tr>'
     brk_html = "".join(f'<tr><td><b>{E(a["ticker"])}</b></td><td class="num">{money(a["close"])} ({a["chg1"]:+.1f}%)</td>'
@@ -465,7 +646,8 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
             chips.append(("warn", f"Thin: {av / 1e3:,.0f}K shares/day (book: >= 1M)"))
         chips += fund_chips(z["ticker"])
         note = f'<div class="chip warn">{E(z["note"])}</div>' if z.get("note") else ""
-        sp = spark(z["closes"], z["stop"]) if z.get("closes") is not None else ""
+        sp = candles(z.get("ohlc"), [(z["stop"], "Stop", "st"), (z["buy_limit"], "Limit", "en"),
+                                     (z["target_3R"], "Target", "tg")], zone=z.get("zone"), label=z["ticker"])
         return f"""<div class="card buy"><div class="row"><span class="tk">{E(z['ticker'])}</span>
 <span class="muted">{z['pct_above_zone']:.1f}% above the zone</span><span class="num">{money(z['close'])}</span></div>{sp}
 <div class="grid4"><div><span class="muted">Buy limit</span><b class="num">{money(z['buy_limit'])}</b></div>
@@ -496,7 +678,7 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
 <section><h2>Close to triggering (watch tomorrow)</h2><div class="tbl"><table><tr><th>Ticker</th><th>Close</th><th>What would trigger</th></tr>{near_html}</table></div></section>
 <section><h2>Breaking down (avoid, or sell if held)</h2><div class="tbl"><table><tr><th>Ticker</th><th>Close</th><th>Why</th></tr>{brk_html}</table></div></section>
 <section><h2>Market backdrop (best-tested of the 50 ideas)</h2><div class="tbl"><table><tr><th>Idea</th><th>Says now</th><th>Sharpe since 2018</th></tr>{bd_html}</table></div></section>
-{paper_section(Path(args.data_dir))}
+{paper_section(Path(args.data_dir), asof)}
 <footer>
 <div><b>How this was tested.</b> Swing system (pullback + breakout, {args.risk:.1%} risk per trade, 5% weekly cap, cash account): about 4% a year in 2017&ndash;21 and 11&ndash;12% a year in 2022&ndash;26 after costs, with roughly half of weeks up and worst drops of 16&ndash;28%. Nightly moves after a signal average about +0.1%: too small to trade overnight alone.</div>
 <div>Rules-based research from backtested setups. Not personal financial advice; it never places orders.</div>

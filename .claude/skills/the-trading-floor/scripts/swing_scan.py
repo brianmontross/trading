@@ -39,20 +39,27 @@ DIVIDEND_PAYERS = {"O", "MAIN", "ARCC", "VZ", "T", "MO", "PFE", "ABBV", "JNJ", "
                    "XLU", "XLP", "COPJ"}
 
 
-def holding_plan(sym: str, qty: float, cost: float, equity: float, data_dir: Path) -> dict:
+def holding_plan(sym: str, qty: float, cost: float, equity: float, data_dir: Path,
+                 current_stop: float | None = None) -> dict:
+    """Exit plan for a held position. A stop only ever moves up: if the user's working stop is
+    already above the chandelier level, keep theirs."""
     df = pd.read_parquet(data_dir / f"{sym}.parquet")
     c = df["Close"]
     atr = ind.atr(df["High"], df["Low"], c, 14)
     chand = c.rolling(22).max() - 3 * atr
     sma50 = ind.sma(c, 50)
     last, stop, s50 = float(c.iloc[-1]), float(chand.iloc[-1]), float(sma50.iloc[-1])
+    keep = current_stop is not None and current_stop == current_stop and current_stop > stop
+    if keep:
+        stop = float(current_stop)
     risk = max(last - stop, 0) * qty
     if last < s50:
         action = "SELL at next open (closed below its 50-day average)"
     elif last <= stop:
         action = "SELL (at or below its protective stop)"
     else:
-        action = f"HOLD. Place a sell-stop at ${stop:.2f}; also sell if it closes below ${s50:.2f}"
+        action = (f"HOLD. Keep your sell-stop at ${stop:.2f} (never lower a stop)" if keep else
+                  f"HOLD. Place a sell-stop at ${stop:.2f}") + f"; also sell if it closes below ${s50:.2f}"
     return {"symbol": sym, "qty": qty, "cost": cost, "last_close": round(last, 2),
             "pnl_pct": round((last / cost - 1) * 100, 2) if cost else None,
             "stop": round(stop, 2), "sma50": round(s50, 2), "risk_to_stop_$": round(risk, 2),
@@ -66,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--buying-power", type=float, required=True)
     ap.add_argument("--risk", type=float, default=0.015)
     ap.add_argument("--weekly-cap", type=float, default=0.05)
-    ap.add_argument("--holdings", default=None, help="CSV: symbol,quantity,cost_price")
+    ap.add_argument("--holdings", default=None, help="CSV: symbol,quantity,cost_price[,stop] (stop = your working sell-stop; never lowered)")
     ap.add_argument("--pending", action="append", default=[],
                     help="open buy order as SYMBOL:QTY:LIMIT:STOP (counts against risk + cash)")
     ap.add_argument("--universe", default="all")
@@ -85,7 +92,8 @@ def main(argv: list[str] | None = None) -> int:
     used = 0.0
     if args.holdings and Path(args.holdings).exists():
         h = pd.read_csv(args.holdings)
-        plans = [holding_plan(r.symbol.upper(), float(r.quantity), float(r.cost_price), args.equity, data_dir)
+        plans = [holding_plan(r.symbol.upper(), float(r.quantity), float(r.cost_price), args.equity, data_dir,
+                                   getattr(r, "stop", None))
                  for r in h.itertuples()]
         lines += ["## Your holdings", "", "| Symbol | Qty | Cost | Last | P/L | Stop | 50-day | $ at risk | % of acct | Action |",
                   "|---|---|---|---|---|---|---|---|---|---|"]

@@ -922,7 +922,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"No results found in {args.results_dir or args.results}. Run a backtest first.")
     build_html(strategies, Path(args.out), light=args.light)
     print(f"Dashboard saved to: {args.out}  ({n_strat} strategies, {n_port} portfolios)")
-    print("Open it by double-clicking — it works fully offline (no internet needed).")
+    if args.light:
+        print("Light mode: the charts load plotly.js from cdn.jsdelivr.net, so viewing needs internet.")
+    else:
+        print("Open it by double-clicking — it works fully offline (no internet needed).")
     return 0
 
 

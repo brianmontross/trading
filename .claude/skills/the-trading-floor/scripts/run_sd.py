@@ -92,9 +92,19 @@ def first_touch(df: pd.DataFrame, zones: pd.DataFrame) -> pd.DataFrame:
 
 
 def backtest(frames: dict[str, pd.DataFrame], capital: float, risk_pct: float, weekly_cap: float,
-             cost_bps: float, trend: bool, max_positions: int = 5) -> dict:
+             cost_bps: float, trend: bool, max_positions: int = 5, min_avg_vol: float = 0.0,
+             market_filter: bool = False, data_dir: str = "data") -> dict:
+    """``min_avg_vol``: skip names whose 50-day average volume (before the fill day) is below it
+    (the book: 'trade at least 1 million shares per day on average').
+    ``market_filter``: only take fills when SPY closed above its 200-day average the day before
+    (the book: 'time your stock trades with the trend of the S&P')."""
     cal = pd.DatetimeIndex(sorted(set().union(*[df.index for df in frames.values()])))
     per, fills_by_day = {}, {}
+    spy_ok = None
+    if market_filter:
+        spy = pd.read_parquet(Path(data_dir) / "SPY.parquet")
+        spy_close = pd.Series(spy["Close"].to_numpy(float), index=pd.to_datetime(spy["Date"]))
+        spy_ok = (spy_close > spy_close.rolling(200).mean()).shift(1)
     for t, df in frames.items():
         d = df.reset_index()
         z = first_touch(d, find_zones(d))
@@ -106,6 +116,10 @@ def backtest(frames: dict[str, pd.DataFrame], capital: float, risk_pct: float, w
             day = df.index[zz.touch]
             prev_close, prev_sma = d["Close"].iat[zz.touch - 1], sma200[zz.touch - 1]
             if trend and not (prev_close > prev_sma):
+                continue
+            if min_avg_vol and not (d["Volume"].iloc[max(0, zz.touch - 50):zz.touch].mean() >= min_avg_vol):
+                continue
+            if spy_ok is not None and not bool(spy_ok.get(day, False)):
                 continue
             fills_by_day.setdefault(day, []).append((zz.strength, t, zz.proximal, zz.distal, zz.atr))
 

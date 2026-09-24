@@ -73,6 +73,7 @@ def analyze(t: str, df: pd.DataFrame, ideas_by_ticker: dict[str, list[str]]) -> 
         "relvol": float(f["relvol"].iloc[-1]), "sma50": float(f["sma50"].iloc[-1]),
         "sma200": float(f["sma200"].iloc[-1]), "hi20c": float(f["hi20c"].iloc[-1]),
         "chg1": float(r1.iloc[-1] * 100), "closes": c.iloc[-60:],
+        "avg_vol50": float(d["Volume"].iloc[-50:].mean()),
         "ideas": ideas_by_ticker.get(t, []), "setups": [],
     }
     for s in sr.SETUPS:
@@ -93,6 +94,7 @@ def analyze(t: str, df: pd.DataFrame, ideas_by_ticker: dict[str, list[str]]) -> 
 
 FUND: dict = {}
 ASOF = None
+INFOS: dict = {}
 
 
 def fund_chips(sym: str) -> list[tuple[str, str]]:
@@ -134,6 +136,8 @@ def evidence_chips(a: dict) -> list[tuple[str, str]]:
         chips.append(("warn", "Short-term overbought"))
     if a["ticker"] in DIVIDEND_PAYERS:
         chips.append(("info", "Dividend payer"))
+    if a.get("avg_vol50", 1e9) < 1e6:
+        chips.append(("warn", f"Thin: {a['avg_vol50'] / 1e3:,.0f}K shares/day (book: >= 1M)"))
     for name in a["ideas"]:
         chips.append(("good", f"Idea '{name}' is long"))
     chips += [c for c in fund_chips(a["ticker"]) if not c[1].startswith("Dividend payer")]
@@ -180,6 +184,8 @@ def main(argv: list[str] | None = None) -> int:
     frames = rs.load(data_dir, rs.UNIVERSES["all"])
     ASOF = max(pd.Timestamp(df.index[-1]) for df in frames.values()).date()
     infos = {t: analyze(t, df, ideas_by_ticker) for t, df in frames.items() if len(df) > 60}
+    global INFOS
+    INFOS = infos
     asof = max(pd.Timestamp(df.index[-1]) for df in frames.values()).date()
 
     # Holdings + pending orders.
@@ -411,6 +417,9 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
         chips.append(("good", "Above 200-day") if z["uptrend_200d"] else ("warn", "Below 200-day"))
         if z["ticker"] in DIVIDEND_PAYERS:
             chips.append(("info", "Dividend payer"))
+        av = INFOS.get(z["ticker"], {}).get("avg_vol50", 1e9)
+        if av < 1e6:
+            chips.append(("warn", f"Thin: {av / 1e3:,.0f}K shares/day (book: >= 1M)"))
         chips += fund_chips(z["ticker"])
         note = f'<div class="chip warn">{E(z["note"])}</div>' if z.get("note") else ""
         sp = spark(z["closes"], z["stop"]) if z.get("closes") is not None else ""

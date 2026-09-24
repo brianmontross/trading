@@ -56,6 +56,7 @@ user's venv first, then:
 | `scripts/swing_scan.py` | **Daily swing plan**: stops/exits for your holdings, open-order risk check, and today's signals sized to your risk → `reports/SWING_PLAN.md` |
 | `scripts/daily_board.py` | **Closing Bell Board**: one phone-friendly HTML page (sells, sized buys cross-checked against the tested indicators, near-triggers, breakdowns, 50-idea backdrop); `--provisional` for a pre-close run on the intraday bar |
 | `scripts/overnight_study.py` | Does the close predict the next morning? Pooled next-open / next-day / 5-day returns after each end-of-day condition, IS vs OOS |
+| `scripts/run_sd.py` | End-of-day **supply & demand** (demand zones, first touch, buy limit at the zone top, stop 0.75 ATR under it, 3R target) with the small-account risk rules; `--scan` lists today's fresh zones to rest buy limits at |
 
 **Engine capabilities & limits (know these before designing):** `simulate()` executes a
 SIGNED position — `+1` long, `-1` short, `0` flat — that the strategy's own conditions emit (a

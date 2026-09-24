@@ -35,6 +35,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import indicators as ind  # noqa: E402
 import run_ideas as ri  # noqa: E402
+import run_sd  # noqa: E402
 import run_swing as rs  # noqa: E402
 import signals_today as st  # noqa: E402
 import swing_rules as sr  # noqa: E402
@@ -203,7 +204,24 @@ def main(argv: list[str] | None = None) -> int:
     near.sort(key=lambda a: (len(evidence_chips(a)), -a["rsi2"]), reverse=True)
     breakdowns = [a for a in infos.values() if a["breakdown"]]
 
-    page = render(args, asof, holds, pend, buys, near[:12], breakdowns, backdrop, used, budget, per_trade)
+    # Supply & demand: fresh demand zones within 5% below price -> resting buy limits.
+    zones = run_sd.scan(frames, args.equity, args.risk)
+    sd = []
+    if len(zones):
+        zones = zones[(zones.pct_above_zone >= 0) & (zones.pct_above_zone <= 5)].drop_duplicates("ticker")
+        for z in zones.to_dict("records"):
+            if z["ticker"] in held:
+                continue
+            cost = z["shares"] * z["buy_limit"]
+            if cost > args.buying_power:
+                z["shares"] = max(args.buying_power, 0) / z["buy_limit"]
+                z["note"] = "Sized down to your buying power." if z["shares"] * z["buy_limit"] >= 5 else "Needs buying power."
+            z["cost"] = z["shares"] * z["buy_limit"]
+            z["risk"] = z["shares"] * (z["buy_limit"] - z["stop"])
+            z["closes"] = infos[z["ticker"]]["closes"] if z["ticker"] in infos else None
+            sd.append(z)
+
+    page = render(args, asof, holds, pend, buys, near[:12], breakdowns, backdrop, used, budget, per_trade, sd)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(page)
     print(f"Wrote {args.out}: {len(buys)} buy signals, {len(near)} near-triggers, {len(breakdowns)} breakdowns, "
@@ -274,7 +292,7 @@ def money(x: float) -> str:
     return f"${x:,.2f}"
 
 
-def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budget, per_trade) -> str:
+def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budget, per_trade, sd=()) -> str:
     from zoneinfo import ZoneInfo
     now = datetime.now(ZoneInfo("America/New_York")).strftime("%b %d, %Y %-I:%M %p ET")
     status = ('<span class="pill prov">Provisional: intraday prices before the close</span>' if args.provisional
@@ -353,6 +371,23 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
     brk_html = "".join(f'<tr><td><b>{E(a["ticker"])}</b></td><td class="num">{money(a["close"])} ({a["chg1"]:+.1f}%)</td>'
                        f'<td>Closed below its 50-day ({money(a["sma50"])}) on {a["relvol"]:.1f}x volume</td></tr>'
                        for a in breakdowns) or '<tr><td colspan="3" class="muted">No fresh breakdowns.</td></tr>'
+    def sd_card(z):
+        chips = [("info", f"Fresh zone {z['zone_age_days']} days old"), ("info", f"Leg-out {z['leg_out_strength']:.1f}x ATR")]
+        chips.append(("good", "Above 200-day") if z["uptrend_200d"] else ("warn", "Below 200-day"))
+        if z["ticker"] in DIVIDEND_PAYERS:
+            chips.append(("info", "Dividend payer"))
+        note = f'<div class="chip warn">{E(z["note"])}</div>' if z.get("note") else ""
+        sp = spark(z["closes"], z["stop"]) if z.get("closes") is not None else ""
+        return f"""<div class="card buy"><div class="row"><span class="tk">{E(z['ticker'])}</span>
+<span class="muted">{z['pct_above_zone']:.1f}% above the zone</span><span class="num">{money(z['close'])}</span></div>{sp}
+<div class="grid4"><div><span class="muted">Buy limit</span><b class="num">{money(z['buy_limit'])}</b></div>
+<div><span class="muted">Stop</span><b class="num">{money(z['stop'])}</b></div>
+<div><span class="muted">Target (3R)</span><b class="num">{money(z['target_3R'])}</b></div>
+<div><span class="muted">Shares / risk</span><b class="num">{z['shares']:.3f} / {money(z['risk'])}</b></div></div>
+<div class="chips">{"".join(f'<span class="chip {k}">{E(v)}</span>' for k, v in chips)}</div>{note}
+<div class="muted">Good-till-cancelled buy limit; first touch only. If it fills, set the stop and a sell limit at the target; sell after 15 trading days otherwise. Cancel the order if price closes below the stop first.</div></div>"""
+    sd_html = "".join(sd_card(z) for z in sd) or '<div class="empty">No fresh demand zones within 5% of price.</div>'
+
     bd_html = "".join(f'<tr><td>{E(n)}</td><td>{E(s)}</td><td class="num">{sh:.2f}</td></tr>' for n, s, sh in backdrop)
 
     return f"""<title>Closing Bell Board</title>
@@ -367,6 +402,9 @@ def render(args, asof, holds, pend, buys, near, breakdowns, backdrop, used, budg
 <p class="sub">Buy at the close or the next open (tested: about the same). Re-check the stop from your actual fill price.</p></section>
 <section><h2>Your holdings</h2><div class="cards">{holds_html}{pend_html}</div></section>
 <section><h2>Buy candidates</h2><div class="cards">{buys_html}</div></section>
+<section><h2>Supply &amp; demand: buy limits to rest</h2>
+<p class="sub">Standard end-of-day demand-zone rules, stop 0.75 ATR under the zone. Tested 2017&ndash;21 and 2022&ndash;26 on stocks + ETFs: Sharpe about 0.8 in both (weaker on ETFs alone). Count each filled order against your weekly risk budget.</p>
+<div class="cards">{sd_html}</div></section>
 <section><h2>Close to triggering (watch tomorrow)</h2><div class="tbl"><table><tr><th>Ticker</th><th>Close</th><th>What would trigger</th></tr>{near_html}</table></div></section>
 <section><h2>Breaking down (avoid, or sell if held)</h2><div class="tbl"><table><tr><th>Ticker</th><th>Close</th><th>Why</th></tr>{brk_html}</table></div></section>
 <section><h2>Market backdrop (best-tested of the 50 ideas)</h2><div class="tbl"><table><tr><th>Idea</th><th>Says now</th><th>Sharpe since 2018</th></tr>{bd_html}</table></div></section>

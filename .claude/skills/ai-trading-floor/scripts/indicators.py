@@ -603,3 +603,41 @@ def adx(
     dx = 100.0 * (plus_di - minus_di).abs() / di_sum
     dx = dx.where(di_sum > 0)   # NaN when there's no directional movement at all
     return wilder_smooth(dx, period)
+
+
+def directional_indicators(
+    high: pd.Series,
+    low: pd.Series,
+    close: pd.Series,
+    period: int = 14,
+) -> tuple[pd.Series, pd.Series, pd.Series]:
+    """Directional movement system -> (+DI, -DI, ADX).
+
+    Same Wilder build-up as ``adx`` (see there), but also returns the two directional
+    lines so a strategy can read trend DIRECTION (+DI vs -DI) alongside STRENGTH (ADX).
+    """
+    up_move = high.diff()
+    down_move = -low.diff()
+    plus_dm = pd.Series(np.where((up_move > down_move) & (up_move > 0), up_move, 0.0), index=high.index)
+    minus_dm = pd.Series(np.where((down_move > up_move) & (down_move > 0), down_move, 0.0), index=high.index)
+    atr_w = wilder_smooth(_true_range(high, low, close), period)
+    plus_di = 100.0 * wilder_smooth(plus_dm, period) / atr_w
+    minus_di = 100.0 * wilder_smooth(minus_dm, period) / atr_w
+    return plus_di, minus_di, adx(high, low, close, period)
+
+
+def internal_bar_strength(df: pd.DataFrame) -> pd.Series:
+    """IBS = (Close - Low) / (High - Low), in [0, 1]. NaN on zero-range bars.
+
+    Low IBS (close near the day's low) tends to precede short-term bounces in liquid
+    index ETFs. Reads only the current bar — no look-ahead.
+    """
+    rng = df["High"] - df["Low"]
+    return ((df["Close"] - df["Low"]) / rng).where(rng > 0)
+
+
+def rolling_zscore(series: pd.Series, window: int) -> pd.Series:
+    """(x - rolling mean) / rolling std over ``window`` bars (includes the current bar)."""
+    mean = series.rolling(window).mean()
+    std = series.rolling(window).std(ddof=1)
+    return (series - mean) / std.where(std > 0)

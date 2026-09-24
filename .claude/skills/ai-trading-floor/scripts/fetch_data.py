@@ -63,6 +63,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default="data",
         help="Output directory (relative to your current directory).",
     )
+    parser.add_argument(
+        "--adjust",
+        action="store_true",
+        help="Dividend/split-adjust OHLC (total-return prices). Recommended for bond, "
+        "high-yield and dividend-heavy ETFs; off by default for backward compatibility.",
+    )
     return parser.parse_args(argv)
 
 
@@ -125,7 +131,8 @@ def normalize_to_schema(raw: pd.DataFrame, interval: str) -> pd.DataFrame:
 def download_one(ticker: str, args: argparse.Namespace) -> pd.DataFrame:
     import yfinance as yf  # imported lazily so --help works without the dep
 
-    kwargs = {"interval": args.interval, "auto_adjust": False, "progress": False}
+    kwargs = {"interval": args.interval, "auto_adjust": bool(getattr(args, "adjust", False)),
+              "progress": False}
     if args.period:
         kwargs["period"] = args.period
     else:

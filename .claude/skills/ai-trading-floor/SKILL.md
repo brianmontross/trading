@@ -46,6 +46,9 @@ user's venv first, then:
 | `scripts/portfolio_walkforward.py` | Portfolio-LEVEL walk-forward: rebuilds portfolio.py's lagged blend of the chosen legs, slices the ONE combined return series into walkforward.py's anchored windows → per-window OOS Sharpe + `wf_efficiency = mean(OOS)/full_is_sharpe`. Imports WINDOWS/EFFICIENCY_IS_EPS from walkforward.py + the combine math from portfolio.py (no redeclaration). Auto-embedded by portfolio.py; also a standalone CLI. |
 | `scripts/walkforward.py` | Anchored walk-forward of a SINGLE strategy (multiple OOS windows) → per-window OOS Sharpe + efficiency |
 | `scripts/robustness.py` | Parameter-plateau scoring from the grid (plateau vs spiky = robust vs overfit) |
+| `scripts/fetch_universe.py` | Fetch every instrument the 50-idea batch needs (dividend-adjusted; `^VIX`→`VIX`, `HG=F`→`HG_F` aliases) |
+| `scripts/run_ideas.py` | **The 50-idea diversified batch**: fixed-in-advance ideas across trend, mean reversion, volatility, cross-asset, calendar, volume/pattern, crypto, shorts and baskets → IS/OOS results (net of costs), Sharpe CIs, buy-and-hold comparison, OOS correlation matrix, IS-selected portfolio scored OOS → `reports/IDEAS_REPORT.md` |
+| `scripts/run_xsec.py` | Basket simulator for ideas `simulate()` can't express (sector/country rotation, low-vol, weekly reversal, KO/PEP pair, GTAA-5); decide at close, trade next open, turnover costs |
 
 **Engine capabilities & limits (know these before designing):** `simulate()` executes a
 SIGNED position — `+1` long, `-1` short, `0` flat — that the strategy's own conditions emit (a

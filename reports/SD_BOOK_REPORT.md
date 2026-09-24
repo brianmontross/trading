@@ -67,3 +67,22 @@ Variants fixed before running. Stop placement is still not from the book.
 | etfs | G. FULL BOOK: B + C + D + F | OOS | 0.96 | 0.63 | -1.79 | 2.0 | 3.6 | 3 | 66.7 | 6.34 | 9.3 |
 | etfs | H. FULL BOOK with trend instead: B + C + E + F | IS | -0.12 | -0.04 | -5.74 | 1.3 | 3.1 | 19 | 31.6 | 0.87 | 4.1 |
 | etfs | H. FULL BOOK with trend instead: B + C + E + F | OOS | -0.05 | 0.0 | -4.73 | 4.9 | 8.9 | 11 | 45.5 | 0.98 | 6.9 |
+
+## Book rules from pages 6-10, one at a time and combined (limit entry, stop 0.75 ATR under the area)
+
+Variants fixed before running. Stop placement is still not from the book.
+
+| universe | variant | window | cagr_pct | sharpe | max_dd_pct | pct_weeks_up | pct_months_up | trades | win_rate_pct | profit_factor | avg_hold_days |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | A. book pages 1-5 (move-high target) | IS | 7.09 | 0.59 | -31.25 | 53.5 | 58.3 | 995 | 46.3 | 1.2 | 7.2 |
+| all | A. book pages 1-5 (move-high target) | OOS | 9.56 | 0.65 | -32.33 | 54.5 | 58.9 | 362 | 44.8 | 1.27 | 7.3 |
+| all | I. + low-volume base (pages 11-15) | IS | 3.27 | 0.32 | -36.32 | 47.7 | 53.9 | 817 | 44.3 | 1.11 | 6.9 |
+| all | I. + low-volume base (pages 11-15) | OOS | 13.49 | 0.89 | -30.25 | 56.5 | 67.9 | 320 | 46.2 | 1.42 | 6.9 |
+| all | J. low-volume base + opposing supply target | IS | 3.56 | 0.34 | -29.24 | 51.5 | 54.4 | 956 | 45.1 | 1.12 | 8.1 |
+| all | J. low-volume base + opposing supply target | OOS | 2.42 | 0.23 | -28.96 | 50.0 | 50.0 | 333 | 39.0 | 1.05 | 7.8 |
+| etfs | A. book pages 1-5 (move-high target) | IS | 6.85 | 0.61 | -26.31 | 52.5 | 58.3 | 849 | 46.9 | 1.21 | 7.0 |
+| etfs | A. book pages 1-5 (move-high target) | OOS | -0.62 | 0.02 | -35.86 | 51.2 | 55.4 | 241 | 41.9 | 0.98 | 7.0 |
+| etfs | I. + low-volume base (pages 11-15) | IS | 2.68 | 0.3 | -34.0 | 44.6 | 52.6 | 690 | 43.8 | 1.09 | 6.7 |
+| etfs | I. + low-volume base (pages 11-15) | OOS | -0.85 | -0.0 | -29.48 | 45.5 | 50.0 | 201 | 41.3 | 0.98 | 6.8 |
+| etfs | J. low-volume base + opposing supply target | IS | 3.63 | 0.36 | -34.61 | 50.5 | 57.9 | 842 | 43.9 | 1.11 | 8.0 |
+| etfs | J. low-volume base + opposing supply target | OOS | -1.94 | -0.08 | -31.03 | 47.6 | 50.0 | 222 | 38.3 | 0.93 | 7.8 |

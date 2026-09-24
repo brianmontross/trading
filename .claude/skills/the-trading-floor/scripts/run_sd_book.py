@@ -51,6 +51,8 @@ REVERSAL_WINDOW = 5
 
 def find_areas(df: pd.DataFrame) -> list[dict]:
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    vol = df["Volume"].to_numpy(float)
+    vol50 = df["Volume"].rolling(50).mean().to_numpy()
     atr = ind.atr(df["High"], df["Low"], df["Close"], 14).to_numpy()
     rng, body = h - l, np.abs(c - o)
     boring = (body <= 0.5 * rng) | (rng <= 0.8 * np.nan_to_num(atr, nan=np.inf))
@@ -78,6 +80,7 @@ def find_areas(df: pd.DataFrame) -> list[dict]:
         out.append({"created": j, "top": top, "bottom": bottom, "atr": a, "touch": touch,
                     "move_high": move_high, "strength": rng[j] / a, "gap": bool(gap),
                     "base_len": len(base), "original": is_original(h, l, base[0], top, bottom),
+                    "base_vol_ratio": float(np.mean(vol[base]) / vol50[j - 1]) if vol50[j - 1] > 0 else np.nan,
                     "pm_ok": (move_high - top) >= PM_MULT * (top - bottom)})
     return out
 
@@ -152,6 +155,8 @@ def entries_for(df: pd.DataFrame, style: str, buffer: float, opts: dict | None =
             continue
         if opts.get("max_base") and z["base_len"] > opts["max_base"]:
             continue
+        if opts.get("low_vol_base") and not (z["base_vol_ratio"] < 1.0):
+            continue  # 'few candles and low volume' at the turn
         t = z["touch"]
         if opts.get("htf") == "lower_half":
             if np.isnan(hi252[t]) or z["top"] > (hi252[t] + lo252[t]) / 2:
@@ -301,6 +306,8 @@ VARIANTS = {
     "F. + little time at level (base <= 3)": {"max_base": 3},
     "G. FULL BOOK: B + C + D + F": {"target": "opposing", "original": True, "htf": "lower_half", "max_base": 3},
     "H. FULL BOOK with trend instead: B + C + E + F": {"target": "opposing", "original": True, "htf": "trend", "max_base": 3},
+    "I. + low-volume base (pages 11-15)": {"low_vol_base": True},
+    "J. low-volume base + opposing supply target": {"low_vol_base": True, "target": "opposing"},
 }
 
 
@@ -308,7 +315,7 @@ def run_variants(args) -> int:
     rows = []
     for uni in args.universe.split(","):
         frames = rs.load(Path(args.data_dir), rs.UNIVERSES[uni])
-        for name, opts in VARIANTS.items():
+        for name, opts in [(k, v) for k, v in VARIANTS.items() if not args.only or k[0] in args.only]:
             res = backtest(frames, "limit", 0.75, args.capital, args.risk, args.weekly_cap, args.cost_bps, opts=opts)
             t = res["trades"]
             line = f"{uni:<6} {name:<48}"
@@ -346,6 +353,7 @@ def main(argv=None) -> int:
     ap.add_argument("--universe", default="all,etfs,stocks")
     ap.add_argument("--scan", action="store_true")
     ap.add_argument("--variants", action="store_true", help="run the book-rule variants (limit entry, 0.75 ATR stop)")
+    ap.add_argument("--only", default="", help="variant letters to run, e.g. AIJ")
     ap.add_argument("--equity", type=float, default=558.21)
     ap.add_argument("--out", default="reports/SD_BOOK_REPORT.md")
     args = ap.parse_args(argv)

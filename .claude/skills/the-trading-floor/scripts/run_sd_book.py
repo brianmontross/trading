@@ -1,0 +1,281 @@
+#!/usr/bin/env python3
+"""Supply & demand "value areas" as described in the user's end-of-day swing trading book
+(rules transcribed from the pages they photographed), backtested with the small-account rules.
+
+Book rules implemented (demand side, long only):
+  * Value area = the ORIGIN of a very strong rally: a base of 1-6 candles followed by a leg-out
+    that is a huge-bodied candle (extended range candle: range >= 1.5 x ATR, body >= 60% of
+    range) OR a gap up away from the base.
+  * Lines: upper line on TOP of the basing candles (their highest high), lower line on the
+    lowest low of the wicks.
+  * Fresh only: the 1st retrace back to the area is the highest-probability trade.
+  * Profit margin: the move away from the area to its furthest point must be >= PM_MULT (2) x
+    the height of the area ("2-3 times the size of the value area"). The furthest point of that
+    move is the target ("initial profit margin"). Measured only with bars before the entry
+    (no look-ahead).
+Not specified on the photographed pages (kept from the earlier tests, flagged in the report):
+  stop = lower line - buffer x ATR; max hold 15 days.
+
+Two entry styles:
+  limit     resting buy limit at the upper line; fills on the first touch at min(Open, line);
+            skipped if the bar opens below the lower line (gapped through).
+  reversal  "look for a reversal candle": after the first touch, wait up to 5 bars for a bullish
+            engulfing, hammer (long lower wick) or doji whose low is in the area and whose close
+            holds above the lower line; buy the NEXT open. Stop under the lower of the zone and
+            the reversal candle's low. Invalid if price closes below the lower line first.
+
+Usage:
+    python run_sd_book.py                       # full grid -> reports/SD_BOOK_REPORT.md
+    python run_sd_book.py --scan                # today's fresh book-qualified areas
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import indicators as ind  # noqa: E402
+import run_swing as rs  # noqa: E402
+
+LEGOUT_ATR = 1.5
+MAX_BASE = 6
+PM_MULT = 2.0
+MAX_AGE = 120
+MAX_HOLD = 15
+REVERSAL_WINDOW = 5
+
+
+def find_areas(df: pd.DataFrame) -> list[dict]:
+    o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    atr = ind.atr(df["High"], df["Low"], df["Close"], 14).to_numpy()
+    rng, body = h - l, np.abs(c - o)
+    boring = (body <= 0.5 * rng) | (rng <= 0.8 * np.nan_to_num(atr, nan=np.inf))
+    out = []
+    for j in range(20, len(df)):
+        a = atr[j - 1]
+        if np.isnan(a) or a <= 0 or c[j] <= o[j]:
+            continue
+        k = j - 1
+        while k >= 0 and j - k <= MAX_BASE and boring[k]:
+            k -= 1
+        base = list(range(k + 1, j))
+        if not base:
+            continue
+        top, bottom = max(h[b] for b in base), min(l[b] for b in base)
+        erc = rng[j] >= LEGOUT_ATR * a and body[j] >= 0.6 * rng[j]
+        gap = o[j] > top
+        if not (erc or gap) or c[j] <= top or top <= bottom:
+            continue
+        # First return to the area (touch of the upper line) within MAX_AGE bars.
+        end = min(len(df), j + 1 + MAX_AGE)
+        hit = np.nonzero(l[j + 1:end] <= top)[0]
+        touch = int(j + 1 + hit[0]) if len(hit) else -1
+        move_high = float(h[j:touch].max()) if touch > j else float(h[j:end].max())
+        out.append({"created": j, "top": top, "bottom": bottom, "atr": a, "touch": touch,
+                    "move_high": move_high, "strength": rng[j] / a, "gap": bool(gap),
+                    "pm_ok": (move_high - top) >= PM_MULT * (top - bottom)})
+    return out
+
+
+def is_reversal(o, h, l, c, i) -> bool:
+    rng = h[i] - l[i]
+    if rng <= 0:
+        return False
+    body = abs(c[i] - o[i])
+    engulf = c[i] > o[i] and c[i - 1] < o[i - 1] and c[i] >= o[i - 1] and o[i] <= c[i - 1]
+    hammer = (min(o[i], c[i]) - l[i]) >= 2 * body and (c[i] - l[i]) >= 0.6 * rng
+    doji = body <= 0.1 * rng
+    return bool(engulf or hammer or doji)
+
+
+def entries_for(df: pd.DataFrame, style: str, buffer: float) -> list[dict]:
+    """Causal entry events: (bar index, entry price or 'open', stop, target, score)."""
+    o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
+    ev = []
+    for z in find_areas(df):
+        if z["touch"] < 0 or not z["pm_ok"]:
+            continue
+        t = z["touch"]
+        if style == "limit":
+            if o[t] < z["bottom"]:
+                continue
+            entry = min(o[t], z["top"])
+            stop = z["bottom"] - buffer * z["atr"]
+            ev.append({"i": t, "price": entry, "stop": stop, "target": z["move_high"], "score": z["strength"]})
+        else:
+            for r in range(t, min(t + REVERSAL_WINDOW, len(df) - 1)):
+                if c[r] < z["bottom"]:
+                    break
+                if l[r] <= z["top"] and c[r] >= z["bottom"] and is_reversal(o, h, l, c, r):
+                    stop = min(z["bottom"], l[r]) - buffer * z["atr"]
+                    ev.append({"i": r + 1, "price": None, "stop": stop, "target": z["move_high"],
+                               "score": z["strength"]})
+                    break
+    return ev
+
+
+def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max_positions=5):
+    cal = pd.DatetimeIndex(sorted(set().union(*[df.index for df in frames.values()])))
+    by_day, px = {}, {}
+    for t, df in frames.items():
+        d = df.reset_index()
+        px[t] = d.set_index("Date").reindex(cal)
+        for e in entries_for(d, style, buffer):
+            if e["i"] < len(d):
+                by_day.setdefault(d["Date"].iat[e["i"]], []).append((e["score"], t, e))
+    st = {"cash": capital, "wk": 0.0}
+    pos, trades, curve = {}, [], []
+    week, week_eq, c = None, capital, cost_bps / 1e4
+
+    def mark(i):
+        v = st["cash"]
+        for t, p in pos.items():
+            cl = px[t]["Close"].iat[i]
+            v += p["sh"] * (cl if not np.isnan(cl) else p["last"])
+        return v
+
+    def close(t, price, i, why):
+        p = pos.pop(t)
+        proceeds = p["sh"] * price * (1 - c)
+        st["cash"] += proceeds
+        pnl = proceeds - p["cost"]
+        st["wk"] += min(pnl, 0.0)
+        trades.append({**p["rec"], "exit_date": cal[i].date().isoformat(), "exit_price": round(price, 4),
+                       "exit_reason": why, "pnl": round(pnl, 2), "bars": i - p["i"]})
+
+    for i, day in enumerate(cal):
+        wk = day.isocalendar()[:2]
+        if wk != week:
+            week, week_eq, st["wk"] = wk, mark(i - 1) if i else capital, 0.0
+        for t in list(pos):
+            p = pos[t]
+            o, h, l, cl = (px[t][k].iat[i] for k in ("Open", "High", "Low", "Close"))
+            if np.isnan(o) or p["i"] == i:
+                continue
+            if l <= p["stop"]:
+                close(t, min(p["stop"], o), i, "stop")
+            elif h >= p["target"]:
+                close(t, max(p["target"], o), i, "target")
+            elif i - p["i"] >= MAX_HOLD:
+                close(t, cl, i, "time")
+            else:
+                p["last"] = cl
+        if st["wk"] > -weekly_cap * week_eq:
+            eq = mark(i - 1) if i else capital
+            for score, t, e in sorted(by_day.get(day, []), key=lambda x: -x[0]):
+                if t in pos or len(pos) >= max_positions:
+                    continue
+                o, l, h, cl = (px[t][k].iat[i] for k in ("Open", "Low", "High", "Close"))
+                if np.isnan(o):
+                    continue
+                entry = o if e["price"] is None else e["price"]
+                if entry <= e["stop"] or e["target"] <= entry:
+                    continue
+                sh = min(risk_pct * eq / (entry - e["stop"]), st["cash"] / (entry * (1 + c)))
+                if sh * entry < 5:
+                    continue
+                open_risk = sum(q["sh"] * max(q["last"] - q["stop"], 0) for q in pos.values())
+                if -st["wk"] + open_risk + sh * (entry - e["stop"]) > weekly_cap * week_eq:
+                    continue
+                cost = sh * entry * (1 + c)
+                st["cash"] -= cost
+                pos[t] = {"sh": sh, "stop": e["stop"], "target": e["target"], "cost": cost, "i": i, "last": entry,
+                          "rec": {"ticker": t, "entry_date": day.date().isoformat(), "entry_price": round(entry, 4),
+                                  "stop": round(e["stop"], 4), "target": round(e["target"], 4),
+                                  "risk_$": round(sh * (entry - e["stop"]), 2)}}
+                # Same-bar outcome after entering (conservative: stop before target).
+                if l <= e["stop"]:
+                    close(t, e["stop"], i, "stop")
+                elif e["price"] is None and h >= e["target"]:
+                    close(t, e["target"], i, "target")
+                elif not np.isnan(cl):
+                    pos[t]["last"] = cl
+        curve.append((day, mark(i)))
+    return {"equity": pd.Series(dict(curve)).sort_index(), "trades": pd.DataFrame(trades)}
+
+
+def scan(frames, equity, risk_pct, buffer):
+    rows = []
+    for t, df in frames.items():
+        d = df.reset_index()
+        last, low = float(d["Close"].iat[-1]), d["Low"].to_numpy(float)
+        for z in find_areas(d):
+            if z["touch"] >= 0 or z["created"] < len(d) - MAX_AGE:
+                continue  # already retraced (not fresh) or too old
+            if (z["move_high"] - z["top"]) < PM_MULT * (z["top"] - z["bottom"]):
+                continue
+            stop = z["bottom"] - buffer * z["atr"]
+            per = z["top"] - stop
+            rows.append({"ticker": t, "close": round(last, 2), "buy_limit": round(z["top"], 2),
+                         "stop": round(stop, 2), "target": round(z["move_high"], 2),
+                         "reward_risk": round((z["move_high"] - z["top"]) / per, 1),
+                         "pct_above_area": round((last / z["top"] - 1) * 100, 1),
+                         "shares": round(risk_pct * equity / per, 3), "gap_leg_out": z["gap"],
+                         "area_age_days": int(len(d) - 1 - z["created"])})
+    out = pd.DataFrame(rows)
+    return out.sort_values("pct_above_area") if len(out) else out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--data-dir", default="data")
+    ap.add_argument("--capital", type=float, default=500.0)
+    ap.add_argument("--risk", type=float, default=0.015)
+    ap.add_argument("--weekly-cap", type=float, default=0.05)
+    ap.add_argument("--cost-bps", type=float, default=5.0)
+    ap.add_argument("--buffers", default="0.05,0.75")
+    ap.add_argument("--styles", default="limit,reversal")
+    ap.add_argument("--universe", default="all,etfs,stocks")
+    ap.add_argument("--scan", action="store_true")
+    ap.add_argument("--equity", type=float, default=558.21)
+    ap.add_argument("--out", default="reports/SD_BOOK_REPORT.md")
+    args = ap.parse_args(argv)
+    if args.scan:
+        frames = rs.load(Path(args.data_dir), rs.UNIVERSES["all"])
+        s = scan(frames, args.equity, args.risk, float(args.buffers.split(",")[-1]))
+        pd.set_option("display.width", 220)
+        print(s.head(25).to_string(index=False) if len(s) else "No fresh book-qualified areas.")
+        return 0
+    rows = []
+    for uni in args.universe.split(","):
+        frames = rs.load(Path(args.data_dir), rs.UNIVERSES[uni])
+        for style in args.styles.split(","):
+            for b in [float(x) for x in args.buffers.split(",")]:
+                res = backtest(frames, style, b, args.capital, args.risk, args.weekly_cap, args.cost_bps)
+                t = res["trades"]
+                for label, (s, e) in {"IS": (None, rs.IS_END), "OOS": (rs.OOS_START, None)}.items():
+                    r = rs.stats(res["equity"], t, s, e)
+                    if not r:
+                        continue
+                    tt = t[(t.entry_date >= r["start"]) & (t.entry_date <= r["end"])] if len(t) else t
+                    r["target_hits_%"] = round((tt.exit_reason == "target").mean() * 100, 1) if len(tt) else 0
+                    r["stop_hits_%"] = round((tt.exit_reason == "stop").mean() * 100, 1) if len(tt) else 0
+                    rows.append({"universe": uni, "entry": style, "stop_buffer_atr": b, "window": label, **r})
+                print(f"{uni:<6} {style:<8} buffer {b:<4} " + "  ".join(
+                    f"{r['window']}: CAGR {r['cagr_pct']:>6.1f}% Sharpe {r['sharpe']:>5.2f} DD {r['max_dd_pct']:>6.1f}% "
+                    f"trades {r['trades']:>4} tgt {r['target_hits_%']:>4}% stop {r['stop_hits_%']:>4}%" for r in rows[-2:]))
+    df = pd.DataFrame(rows)
+    df.to_csv("results/sd_book_summary.csv", index=False)
+    cols = ["universe", "entry", "stop_buffer_atr", "window", "cagr_pct", "sharpe", "max_dd_pct", "pct_weeks_up",
+            "pct_months_up", "worst_week_pct", "trades", "win_rate_pct", "target_hits_%", "stop_hits_%",
+            "profit_factor", "avg_hold_days"]
+    lines = ["# Supply & Demand, book rules (end-of-day, demand areas, long only) — $500 cash account", "",
+             "Rules transcribed from the user's photographed book pages (see run_sd_book.py): origin of a strong rally "
+             "(extended-range candle or gap), lines on top of the base and at the lowest wick, fresh first retrace only, "
+             f"profit margin >= {PM_MULT:g}x the area height, target = the furthest point of the move away. Stop placement "
+             "and max hold are NOT on those pages: stop = lower line minus the buffer shown, 15-day max hold. "
+             f"1.5% risk, 5% weekly cap, {args.cost_bps:g} bps/side. In-sample through {rs.IS_END}; out-of-sample "
+             f"{rs.OOS_START}+ (lead).", "", "| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
+    for r in df.sort_values(["window", "sharpe"], ascending=[False, False]).to_dict("records"):
+        lines.append("| " + " | ".join(str(r.get(k, "")) for k in cols) + " |")
+    Path(args.out).write_text("\n".join(lines) + "\n")
+    print(f"\nWrote {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

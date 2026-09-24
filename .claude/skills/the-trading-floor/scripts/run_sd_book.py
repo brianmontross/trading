@@ -49,7 +49,24 @@ MAX_HOLD = 15
 REVERSAL_WINDOW = 5
 
 
+_ZONE_CACHE: dict = {}
+
+
+def _data_key(kind: str, df: pd.DataFrame):
+    """Content key for memoizing zone detection: identical OHLCV bars -> identical zones."""
+    arr = np.ascontiguousarray(df[["Open", "High", "Low", "Close", "Volume"]].to_numpy(float))
+    return kind, arr.shape, hash(arr.tobytes())
+
+
 def find_areas(df: pd.DataFrame) -> list[dict]:
+    """Demand areas (memoized per data content; callers must treat the result as read-only)."""
+    key = _data_key("areas", df)
+    if key not in _ZONE_CACHE:
+        _ZONE_CACHE[key] = _find_areas(df)
+    return _ZONE_CACHE[key]
+
+
+def _find_areas(df: pd.DataFrame) -> list[dict]:
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
     vol = df["Volume"].to_numpy(float)
     vol50 = df["Volume"].rolling(50).mean().to_numpy()
@@ -87,7 +104,15 @@ def find_areas(df: pd.DataFrame) -> list[dict]:
 
 def find_supply(df: pd.DataFrame) -> list[dict]:
     """Mirror of find_areas for SUPPLY: base, then a bearish extended-range candle or gap down.
-    Lower line = lowest low of the base (where a rally would first meet sellers)."""
+    Lower line = lowest low of the base (where a rally would first meet sellers).
+    Memoized per data content; callers must treat the result as read-only."""
+    key = _data_key("supply", df)
+    if key not in _ZONE_CACHE:
+        _ZONE_CACHE[key] = _find_supply(df)
+    return _ZONE_CACHE[key]
+
+
+def _find_supply(df: pd.DataFrame) -> list[dict]:
     o, h, l, c = (df[k].to_numpy(float) for k in ("Open", "High", "Low", "Close"))
     atr = ind.atr(df["High"], df["Low"], df["Close"], 14).to_numpy()
     rng, body = h - l, np.abs(c - o)
@@ -213,7 +238,8 @@ def entries_for(df: pd.DataFrame, style: str, buffer: float, opts: dict | None =
 
 
 def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max_positions=5, opts=None):
-    cal = pd.DatetimeIndex(sorted(set().union(*[df.index for df in frames.values()])))
+    # Union of all trading days, sorted (numpy unique == sorted(set(...)), much faster).
+    cal = pd.DatetimeIndex(np.unique(np.concatenate([df.index.to_numpy() for df in frames.values()])))
     by_day, px = {}, {}
     opts = opts or {}
     trail = opts.get("exit") == "trail"
@@ -221,7 +247,8 @@ def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max
     for t, df in frames.items():
         d = df.reset_index()
         d["ATR"] = ind.atr(d["High"], d["Low"], d["Close"], 14)
-        px[t] = d.set_index("Date").reindex(cal)
+        r_ = d.set_index("Date").reindex(cal)
+        px[t] = {k: r_[k].to_numpy(float) for k in ("Open", "High", "Low", "Close", "ATR")}
         for e in entries_for(d, style, buffer, opts):
             if e["i"] < len(d):
                 by_day.setdefault(d["Date"].iat[e["i"]], []).append((e["score"], t, e))
@@ -232,7 +259,7 @@ def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max
     def mark(i):
         v = st["cash"]
         for t, p in pos.items():
-            cl = px[t]["Close"].iat[i]
+            cl = px[t]["Close"][i]
             v += p["sh"] * (cl if not np.isnan(cl) else p["last"])
         return v
 
@@ -251,11 +278,12 @@ def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max
             week, week_eq, st["wk"] = wk, mark(i - 1) if i else capital, 0.0
         for t in list(pos):
             p = pos[t]
-            o, h, l, cl = (px[t][k].iat[i] for k in ("Open", "High", "Low", "Close"))
+            a_ = px[t]
+            o, h, l, cl = a_["Open"][i], a_["High"][i], a_["Low"][i], a_["Close"][i]
             if np.isnan(o) or p["i"] == i:
                 continue
             if trail:  # chandelier: highest close since entry - 3 x ATR (prior bar); only ratchets up
-                a_prev = px[t]["ATR"].iat[i - 1]
+                a_prev = px[t]["ATR"][i - 1]
                 if not np.isnan(a_prev):
                     p["stop"] = max(p["stop"], p["hc"] - 3.0 * a_prev)
             if l <= p["stop"]:
@@ -273,7 +301,8 @@ def backtest(frames, style, buffer, capital, risk_pct, weekly_cap, cost_bps, max
             for score, t, e in sorted(by_day.get(day, []), key=lambda x: -x[0]):
                 if t in pos or len(pos) >= max_positions:
                     continue
-                o, l, h, cl = (px[t][k].iat[i] for k in ("Open", "Low", "High", "Close"))
+                a_ = px[t]
+                o, l, h, cl = a_["Open"][i], a_["Low"][i], a_["High"][i], a_["Close"][i]
                 if np.isnan(o):
                     continue
                 entry = o if e["price"] is None else e["price"]

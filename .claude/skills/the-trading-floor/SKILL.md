@@ -1,6 +1,6 @@
 ---
-name: running-ai-trading-floor
-description: "Set up and run a beginner-friendly AI trading floor — a bundled Python toolkit plus an optional team of AI quant agents that fetch data, backtest, audit, and chart trading-strategy ideas for you. Use when the user invokes /ai-trading-floor, says 'ai trading floor', 'set up my own AI quant team', 'I want to test a trading strategy as a beginner', 'beginner trading research', 'help me research a trading idea', 'run a backtest for me', 'test my strategy idea', or asks for a guided tutorial to connect data and run their first backtest. Invoke with the arg 'tutorial' (/ai-trading-floor tutorial) for the step-by-step first-time onboarding walkthrough; invoke bare or with a strategy idea to fetch data, run the bundled backtest pipeline, and (optionally) spin up the agent floor for deeper research."
+name: the-trading-floor
+description: "Set up and run a beginner-friendly AI trading floor — a bundled Python toolkit plus an optional team of AI quant agents that fetch data, backtest, audit, and chart trading-strategy ideas for you. Use when the user invokes /the-trading-floor, says 'ai trading floor', 'set up my own AI quant team', 'I want to test a trading strategy as a beginner', 'beginner trading research', 'help me research a trading idea', 'run a backtest for me', 'test my strategy idea', or asks for a guided tutorial to connect data and run their first backtest. Invoke with the arg 'tutorial' (/the-trading-floor tutorial) for the step-by-step first-time onboarding walkthrough; invoke bare or with a strategy idea to fetch data, run the bundled backtest pipeline, and (optionally) spin up the agent floor for deeper research."
 ---
 
 # Running an AI Trading Floor
@@ -19,12 +19,12 @@ in plain folders in the user's current directory (`./data`, `./results`, `./repo
 
 ## Argument Routing — READ THIS FIRST
 
-- **`/ai-trading-floor tutorial`** → first-time setup walkthrough. READ `./tutorial.md`
+- **`/the-trading-floor tutorial`** → first-time setup walkthrough. READ `./tutorial.md`
   and follow it step-by-step, ONE action at a time, confirming before advancing. Do NOT
   inline the tutorial here.
-- **`/ai-trading-floor` (bare) or `/ai-trading-floor <a strategy idea>`** → use the
+- **`/the-trading-floor` (bare) or `/the-trading-floor <a strategy idea>`** → use the
   toolkit below. If the user has never set up (no `./data`, no venv), gently suggest
-  `/ai-trading-floor tutorial` first.
+  `/the-trading-floor tutorial` first.
 
 ## The Bundled Toolkit (primary path)
 

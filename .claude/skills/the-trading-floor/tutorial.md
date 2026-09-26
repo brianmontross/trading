@@ -244,5 +244,5 @@ in it (grouped by asset class; click to see its chart). Everything stays in `./d
 `./results`, `./reports` in their current folder. No new file to hunt for each time.
 
 If their idea doesn't fit any built-in, tell them that's the moment to bring in the full
-AI floor — switch to the bare-`/ai-trading-floor` playbook in `SKILL.md` and spin up the
+AI floor — switch to the bare-`/the-trading-floor` playbook in `SKILL.md` and spin up the
 agent team for deeper, custom research. Want to try an idea now?

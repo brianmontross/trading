@@ -1,0 +1,16 @@
+{
+  "name": "agentmatch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AgentMatch: worldwide MLS buyer-search to listing matching network, plus a brokerage-internal sister platform.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start:global": "node --no-warnings=ExperimentalWarning src/apps/global/server.js",
+    "start:brokerage": "node --no-warnings=ExperimentalWarning src/apps/brokerage/server.js",
+    "start:mock-mls": "node --no-warnings=ExperimentalWarning src/mock-mls/server.js",
+    "demo": "node --no-warnings=ExperimentalWarning scripts/demo.js",
+    "demo:new-listing": "node --no-warnings=ExperimentalWarning scripts/new-listing.js",
+    "test": "node --no-warnings=ExperimentalWarning --test test/*.test.js"
+  }
+}

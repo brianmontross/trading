@@ -1,13 +1,15 @@
-// AgentMatch Brokerage Edition (the sister platform)
+// AgentMatch Pro (platform 2, paid)
 //
-// Bought by a real estate company for its own agents. It links to the
-// company's MLS, finds the company's agents there (by office or one by one),
-// pulls their listings and buyer saved searches, and matches them *only*
-// within the company: a buyer search from one of your agents is matched
-// against listings from your other agents, and both are emailed right away.
-//
-// Optionally it shares the company's data with the Global Network so the same
-// agents are also matched against every other agent in the world.
+// Bought by a real estate company for its agents, or by an individual agent.
+// It links to the MLS and finds the account's agents there (by office ID or
+// one by one), then:
+//  - links the account to the Global Network, which turns on the paid emails
+//    for every agent on it: the full what-matched/what-didn't breakdown and
+//    estimated home value, "your listing matched a buyer" emails with the
+//    buyer's agent's details, and For Sale By Owner homes that match their
+//    buyers, with the seller's contact details;
+//  - for companies, also matches the company's own agents with each other,
+//    privately, without the network.
 
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -19,15 +21,15 @@ import { Federation } from './federation.js';
 
 const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../ui');
 
-export function createBrokerageApp(opts = {}) {
+export function createProApp(opts = {}) {
   let federation;
   const ctx = createContext({
-    dbFile: opts.dbFile ?? process.env.DB_FILE ?? 'data/brokerage.db',
-    appName: opts.appName ?? process.env.APP_NAME ?? 'AgentMatch Brokerage Edition',
+    dbFile: opts.dbFile ?? process.env.DB_FILE ?? 'data/pro.db',
+    appName: opts.appName ?? process.env.APP_NAME ?? 'AgentMatch Pro',
     publicUrl: opts.publicUrl ?? process.env.PUBLIC_URL ?? `http://localhost:${opts.port ?? process.env.PORT ?? 4001}`,
     scope: 'organization',
     rosterMode: true,
-    requireSubscription: false, // the company's license covers every agent on its roster
+    requireSubscription: false, // the Pro license covers every agent on the account
     transport: opts.transport, clientFactory: opts.clientFactory, log: opts.log,
     onChange: () => federation?.schedule(),
   });
@@ -42,7 +44,7 @@ export function createBrokerageApp(opts = {}) {
   }
 
   const router = new Router();
-  router.get('/api/meta', () => ({ app: 'brokerage', name: ctx.appName, company: { ...store.getSetting('company', {}), globalApiKey: undefined } }), { public: true });
+  router.get('/api/meta', () => ({ app: 'pro', name: ctx.appName, company: { ...store.getSetting('company', {}), globalApiKey: undefined } }), { public: true });
   registerCommonRoutes(router, ctx);
 
   // ----- company settings -----
@@ -53,7 +55,7 @@ export function createBrokerageApp(opts = {}) {
   router.put('/api/company', ({ body }) => {
     const cur = store.getSetting('company', {});
     const next = { ...cur };
-    for (const k of ['name', 'globalUrl', 'shareToGlobal']) if (body[k] !== undefined) next[k] = body[k];
+    for (const k of ['name', 'accountType', 'globalUrl', 'shareToGlobal']) if (body[k] !== undefined) next[k] = body[k];
     if (body.globalApiKey && body.globalApiKey !== '••••') next.globalApiKey = body.globalApiKey;
     store.setSetting('company', next);
     if (next.shareToGlobal && !cur.shareToGlobal) federation.push({ full: true }).catch((e) => ctx.log.error?.(`[federation] ${e.message}`));
@@ -100,6 +102,7 @@ export function createBrokerageApp(opts = {}) {
   // ----- global network link -----
   router.post('/api/federation/push', ({ query }) => federation.push({ full: query.full === '1' }));
   router.get('/api/network-matches', () => federation.networkMatches());
+  router.get('/api/network-matches/:id', ({ params }) => federation.request(`/api/federation/matches/${int(params.id)}`));
 
   const server = router.server({ adminToken: opts.adminToken ?? process.env.ADMIN_TOKEN, staticDir: UI_DIR, log: ctx.log });
   return { ctx, server, router, federation };
@@ -107,7 +110,7 @@ export function createBrokerageApp(opts = {}) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = int(process.env.PORT, 4001);
-  const { ctx, server } = createBrokerageApp({ port });
+  const { ctx, server } = createProApp({ port });
   server.listen(port, () => {
     console.log(`${ctx.appName} running on http://localhost:${port}`);
     ctx.sync.start(int(process.env.SYNC_INTERVAL_SECONDS, 60) * 1000);

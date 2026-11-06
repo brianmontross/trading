@@ -1,31 +1,60 @@
-import { buyerAgentEmail, listingAgentEmail } from './templates.js';
+import { buyerAgentEmail, freeBuyerAgentEmail, listingAgentEmail, fsboBuyerAgentEmail } from './templates.js';
+
+export const EMAIL_KINDS = {
+  buyer_agent: "Buyer's agent (free)",
+  buyer_agent_pro: "Buyer's agent (Pro)",
+  listing_agent: 'Listing agent (Pro)',
+  fsbo_buyer_agent: "Buyer's agent – FSBO (Pro)",
+};
 
 /**
- * Turns a match into two emails (buyer's agent + listing agent), records them
- * in the outbox and sends them right away. Failed sends stay in the outbox and
- * are retried by `flush()`.
+ * Decides who is emailed about a match, records the emails in the outbox and
+ * sends them right away. Failed sends stay in the outbox and are retried by
+ * `flush()`.
+ *
+ *   MLS listing, buyer's agent     free "potential match" email, or the full Pro email
+ *   MLS listing, listing agent     Pro only: "your listing matched a buyer"
+ *   For sale by owner              Pro buyer's agents only, with seller contact details
  */
 export class Notifier {
-  constructor({ store, transport, publicUrl = 'http://localhost:4000', appName = 'AgentMatch', notifyListingAgent = true, log = console }) {
+  constructor({ store, transport, entitlements, valuer, publicUrl = 'http://localhost:4000', upgradeUrl, appName = 'AgentMatch', log = console }) {
     this.store = store;
     this.transport = transport;
+    this.entitlements = entitlements;
+    this.valuer = valuer;
     this.publicUrl = publicUrl.replace(/\/$/, '');
+    this.upgradeUrl = upgradeUrl || `${this.publicUrl}/pro.html`;
     this.appName = appName;
-    this.notifyListingAgent = notifyListingAgent;
     this.log = log;
   }
 
   get ctx() {
-    return { appName: this.appName, publicUrl: this.publicUrl };
+    return { appName: this.appName, publicUrl: this.publicUrl, upgradeUrl: this.upgradeUrl };
+  }
+
+  isPro(agent) {
+    return this.entitlements ? this.entitlements.covers(agent) : true;
   }
 
   /** @returns {Promise<number[]>} outbox ids that were created */
-  async notifyMatch(matchId, { buyerSide = true } = {}) {
+  async notifyMatch(matchId) {
     const m = this.store.getMatch(matchId);
-    if (!m || !m.buyerAgent || !m.listingAgent) return [];
+    if (!m?.buyerAgent) return [];
+    const buyerPro = this.isPro(m.buyerAgent);
     const jobs = [];
-    if (buyerSide) jobs.push(['buyer_agent', m.buyerAgent, buyerAgentEmail]);
-    if (this.notifyListingAgent) jobs.push(['listing_agent', m.listingAgent, listingAgentEmail]);
+    if (m.listing.kind === 'fsbo') {
+      // Seller details are a Pro feature. Leave the match un-notified so it is
+      // sent if the agent upgrades later.
+      if (!buyerPro || !m.listing.seller) return [];
+      jobs.push(['fsbo_buyer_agent', m.buyerAgent, fsboBuyerAgentEmail]);
+    } else {
+      if (!m.listingAgent) return [];
+      const listingPro = this.isPro(m.listingAgent);
+      m.listingAgentNotified = listingPro;
+      jobs.push(buyerPro ? ['buyer_agent_pro', m.buyerAgent, buyerAgentEmail] : ['buyer_agent', m.buyerAgent, freeBuyerAgentEmail]);
+      if (listingPro) jobs.push(['listing_agent', m.listingAgent, listingAgentEmail]);
+    }
+    if (jobs.some(([kind]) => kind !== 'buyer_agent')) m.valuation = this.valuer?.estimate(m.listing) ?? null;
 
     const ids = [];
     for (const [kind, agent, build] of jobs) {

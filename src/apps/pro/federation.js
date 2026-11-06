@@ -1,7 +1,7 @@
-// Optional link from a Brokerage Edition install to the Global Network. When
-// "share to global network" is on, the company's agents, listings and buyer
-// searches are pushed (only what changed) so they are also matched against
-// every other agent in the world, not just the company's own.
+// Link from an AgentMatch Pro account to the Global Network. When it is on,
+// the account's agents, listings and buyer searches are pushed (only what
+// changed). That marks the agents as Pro on the network, so they get the paid
+// emails there, and matches them against every other agent in the world.
 
 const hostOf = (url) => { try { return new URL(url).host.toLowerCase(); } catch { return null; } };
 
@@ -36,7 +36,11 @@ export class Federation {
       headers: { 'content-type': 'application/json', authorization: `Bearer ${c.globalApiKey}`, ...(init.headers || {}) },
     });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(`Global network ${res.status}: ${body.error || 'request failed'}`);
+    if (!res.ok) {
+      const err = new Error(`Global network ${res.status}: ${body.error || 'request failed'}`);
+      err.status = res.status === 404 ? 404 : 502;
+      throw err;
+    }
     return body;
   }
 

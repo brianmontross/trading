@@ -135,8 +135,12 @@ export function registerCommonRoutes(router, ctx, { sourceGuard } = {}) {
   });
 
   // ----- listings -----
-  router.get('/api/listings', ({ query }) => store.listListings({ q: query.q, sourceId: int(query.sourceId), agentId: int(query.agentId), limit: int(query.limit, 100), offset: int(query.offset, 0) }));
-  router.get('/api/listings/:id', ({ params }) => store.getListing(int(params.id)) || (() => { throw new HttpError(404, 'Listing not found'); })());
+  router.get('/api/listings', ({ query }) => store.listListings({ q: query.q, sourceId: int(query.sourceId), agentId: int(query.agentId), kind: query.kind, limit: int(query.limit, 100), offset: int(query.offset, 0) }));
+  router.get('/api/listings/:id', ({ params }) => {
+    const l = store.getListing(int(params.id));
+    if (!l) throw new HttpError(404, 'Listing not found');
+    return { ...l, valuation: ctx.valuer.estimate(l) };
+  });
 
   router.post('/api/listings', ({ body }) => {
     const agent = store.getAgent(int(need(body.agentId, 'agentId (listing agent) is required')));
@@ -182,7 +186,7 @@ export function registerCommonRoutes(router, ctx, { sourceGuard } = {}) {
   router.get('/api/matches/:id', ({ params }) => {
     const m = store.getMatch(int(params.id));
     if (!m) throw new HttpError(404, 'Match not found');
-    return m;
+    return { ...m, valuation: ctx.valuer.estimate(m.listing) };
   });
   router.post('/api/rematch', () => ({ evaluated: engine.rematchAll() }));
 

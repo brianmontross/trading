@@ -2,8 +2,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-// One schema for both apps. The Global Network uses `tenants` for brokerages
-// that federate into it; the Brokerage Edition uses `agents.in_roster` for its
+// One schema for both apps. The Global Network uses `tenants` for the
+// AgentMatch Pro accounts linked to it; AgentMatch Pro uses `agents.in_roster` for its
 // internal agent list.
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS sources (
@@ -62,6 +62,8 @@ CREATE TABLE IF NOT EXISTS listings (
   beds REAL, baths REAL, area_sqm REAL, lot_sqm REAL,
   property_type TEXT, property_sub_type TEXT, year_built INTEGER,
   features TEXT NOT NULL DEFAULT '[]',
+  kind TEXT NOT NULL DEFAULT 'mls',            -- mls | fsbo (for sale by owner)
+  seller_name TEXT, seller_email TEXT, seller_phone TEXT,
   photo_url TEXT, url TEXT, remarks TEXT,
   content_hash TEXT,
   modified_at TEXT,
@@ -154,7 +156,25 @@ export function openDb(file = ':memory:') {
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// Columns added after the first release; CREATE TABLE IF NOT EXISTS won't add
+// them to an existing database.
+const ADDED_COLUMNS = {
+  listings: {
+    kind: "TEXT NOT NULL DEFAULT 'mls'", seller_name: 'TEXT', seller_email: 'TEXT', seller_phone: 'TEXT',
+  },
+};
+
+function migrate(db) {
+  for (const [table, cols] of Object.entries(ADDED_COLUMNS)) {
+    const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((c) => c.name));
+    for (const [col, type] of Object.entries(cols)) {
+      if (!have.has(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+    }
+  }
 }
 
 export function tx(db, fn) {

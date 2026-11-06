@@ -1,7 +1,7 @@
 // Dashboard for both apps. /api/meta says which app is serving it, and the
-// tabs adapt: the Global Network manages MLS connections, plans and
-// brokerages; the Brokerage Edition manages the company roster and its link
-// to the global network.
+// tabs adapt: the Global Network manages MLS connections, for-sale-by-owner
+// homes, plans and Pro accounts; AgentMatch Pro manages the account's agents
+// and its link to the network.
 
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -9,9 +9,14 @@ const money = (v, c = 'USD') => (v == null ? '—' : new Intl.NumberFormat('en-U
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const when = (iso) => (iso ? new Date(iso).toLocaleString() : '—');
 const badge = (m) => `<span class="badge s${m.stars}">${m.score} · ${esc(m.label)} ${stars(m.stars)}</span>`;
+const fsboTag = '<span class="pill" style="background:#ffedd5;color:#c2410c">For sale by owner</span>';
 const sqft = (sqm) => (sqm == null ? '—' : `${Math.round(sqm * 10.7639).toLocaleString()} sq ft / ${Math.round(sqm)} m²`);
 
 let META = { app: 'global' };
+const EMAIL_KINDS = {
+  buyer_agent: "Buyer's agent (free)", buyer_agent_pro: "Buyer's agent (Pro)",
+  listing_agent: 'Listing agent (Pro)', fsbo_buyer_agent: "Buyer's agent – FSBO (Pro)",
+};
 
 function token() { try { return localStorage.getItem('adminToken') || ''; } catch { return ''; } }
 
@@ -62,18 +67,34 @@ function onSubmit(form, fn) {
 // ---------- shared tables ----------
 function matchesTable(rows) {
   if (!rows.length) return '<p class="muted">No matches yet.</p>';
-  return `<table><tr><th>Score</th><th>Home</th><th>Price</th><th>Buyer's agent</th><th>Listing agent</th><th>Found</th></tr>
+  return `<table><tr><th>Score</th><th>Home</th><th>Price</th><th>Buyer's agent</th><th>Listing agent / seller</th><th>Found</th></tr>
     ${rows.map((m) => `<tr class="click" data-match="${m.id}">
       <td>${badge(m)}</td>
       <td>${esc(m.address)}<div class="muted">${esc(m.city)}, ${esc(m.country)}</div></td>
       <td>${money(m.price, m.currency)}</td>
       <td>${esc(m.buyerAgentName)}<div class="muted">${esc(m.buyerSource)} · “${esc(m.searchName || '')}”</div></td>
-      <td>${esc(m.listingAgentName)}<div class="muted">${esc(m.listingSource)}</div></td>
+      <td>${m.kind === 'fsbo' ? `${fsboTag}<div>${esc(m.sellerName)}</div>` : `${esc(m.listingAgentName)}<div class="muted">${esc(m.listingSource)}</div>`}</td>
       <td class="muted">${when(m.createdAt)}</td></tr>`).join('')}</table>`;
 }
 
-function bindMatchClicks(root) {
-  root.querySelectorAll('[data-match]').forEach((tr) => tr.addEventListener('click', () => showMatch(tr.dataset.match)));
+function bindMatchClicks(root, base = '/api/matches') {
+  root.querySelectorAll('[data-match]').forEach((tr) => tr.addEventListener('click', () => showMatch(tr.dataset.match, base)));
+}
+
+function valuationBox(v, l) {
+  if (!v) return '<div class="contact"><div class="muted">Estimated value</div>Not enough comparable homes nearby</div>';
+  const diff = v.vsAsking == null ? '' : `Asking is ${(Math.abs(v.vsAsking) * 100).toFixed(1)}% ${v.vsAsking >= 0 ? 'above' : 'below'} the estimate`;
+  return `<div class="contact" style="background:#f0fdf4;border-color:#bbf7d0"><div class="muted">Estimated value</div>
+    <b style="font-size:18px">${money(v.estimate, v.currency)}</b>
+    <div>${money(v.low, v.currency)} – ${money(v.high, v.currency)} · ${esc(v.confidence)} confidence · ${v.comps} comparables</div>
+    <div class="muted">${esc(diff)}</div></div>`;
+}
+
+function sellerBox(seller) {
+  if (!seller) return '';
+  return `<div class="contact" style="background:#fff7ed;border-color:#fed7aa"><div class="muted">Seller (for sale by owner)</div><b>${esc(seller.name)}</b>
+    <div>${seller.email ? `<a href="mailto:${esc(seller.email)}">${esc(seller.email)}</a>` : ''}</div><div>${esc(seller.phone || '')}</div>
+    <div class="muted">Agreed to be contacted by buyer's agents</div></div>`;
 }
 
 function contact(title, a) {
@@ -84,18 +105,19 @@ function contact(title, a) {
     <div>${esc(a.phone || '')}</div><div class="muted">${esc(a.sourceName)}${a.country ? ` · ${esc(a.country)}` : ''}</div></div>`;
 }
 
-async function showMatch(id) {
-  const m = await api(`/api/matches/${id}`);
+async function showMatch(id, base = '/api/matches') {
+  const m = await api(`${base}/${id}`);
   const l = m.listing;
   modal(`<h2>${badge(m)} &nbsp;${esc(l.address)}, ${esc(l.city)}</h2>
-    <p class="muted">${money(l.price, l.currency)} · ${l.beds ?? '?'} bd · ${l.baths ?? '?'} ba · ${sqft(l.areaSqm)} · ${esc(l.propertySubType || l.propertyType || '')} · ${esc(l.sourceName)}</p>
+    <p class="muted">${l.kind === 'fsbo' ? fsboTag : ''} ${money(l.price, l.currency)} · ${l.beds ?? '?'} bd · ${l.baths ?? '?'} ba · ${sqft(l.areaSqm)} · ${esc(l.propertySubType || l.propertyType || '')} · ${esc(l.sourceName)}</p>
     <p>Buyer search: <b>“${esc(m.search.name || '')}”</b></p>
     <table><tr><th>Result</th><th>Criterion</th><th>Buyer wants</th><th>This home</th></tr>
     ${m.criteria.map((r) => `<tr><td class="st-${r.status}">${{ match: '✔ Matched', partial: '◐ Partial', unknown: '? Not listed', miss: "✘ Didn't match" }[r.status]}</td>
       <td>${esc(r.label)}</td><td>${esc(r.wanted)}</td><td>${esc(r.actual)}${r.note ? `<div class="muted">${esc(r.note)}</div>` : ''}</td></tr>`).join('')}
     </table>
     ${m.bonus?.length ? `<p class="ok">Bonus: ${esc(m.bonus.join(', '))}</p>` : ''}
-    <div class="two" style="margin-top:12px">${contact("Buyer's agent", m.buyerAgent)}${contact('Listing agent', m.listingAgent)}</div>
+    <div class="two" style="margin-top:12px">${contact("Buyer's agent", m.buyerAgent)}${l.kind === 'fsbo' ? sellerBox(l.seller) : contact('Listing agent', m.listingAgent)}</div>
+    <div style="margin-top:12px">${valuationBox(m.valuation, l)}</div>
     <p class="muted">Emailed: ${when(m.notifiedAt)}</p>`);
 }
 
@@ -104,9 +126,9 @@ async function showAgent(id) {
   const a = d.agent;
   modal(`<h2>${esc(a.name)}</h2>
     <div class="two">${contact('Agent', a)}<div>
-      <p>Plan coverage: ${d.entitled ? '<span class="ok">Covered</span>' : '<span class="muted">Not covered</span>'}</p>
+      <p>Plan: ${d.entitled ? '<span class="ok">AgentMatch Pro</span>' : '<span class="muted">Free (potential-match emails only)</span>'}</p>
       <p>Match emails: ${a.optedOut ? '<span class="err">Unsubscribed</span>' : '<span class="ok">On</span>'}</p>
-      ${META.app === 'brokerage' ? `<p>Roster: ${a.inRoster ? 'On company roster' : 'Not on roster'}</p>` : ''}</div></div>
+      ${META.app === 'pro' ? `<p>Roster: ${a.inRoster ? 'On company roster' : 'Not on roster'}</p>` : ''}</div></div>
     <h2 style="margin-top:16px">Buyer searches (${d.searches.length})</h2>
     ${d.searches.map((s) => `<div>“${esc(s.name)}” <span class="muted">min score ${s.minScore}</span></div>`).join('') || '<p class="muted">None</p>'}
     <h2 style="margin-top:16px">Listings (${d.listings.length})</h2>
@@ -121,13 +143,14 @@ const views = {
     const [s, recent] = await Promise.all([api('/api/stats'), api('/api/matches?limit=15')]);
     const cards = META.app === 'global'
       ? [['MLS connections', s.sources], ['Agents', s.agents], ['Active listings', s.activeListings], ['Buyer searches', s.searches],
-        ['Matches', s.matches], ['Across MLSs', s.crossMlsMatches], ['Across borders', s.crossBorderMatches], ['Emails sent', s.emailsSent]]
+        ['Matches', s.matches], ['Across MLSs', s.crossMlsMatches], ['Across borders', s.crossBorderMatches],
+        ['For sale by owner', s.fsboListings], ['FSBO matches', s.fsboMatches], ['Emails sent', s.emailsSent]]
       : [['Our agents', s.rosterAgents], ['Active listings', s.activeListings], ['Buyer searches', s.searches],
         ['Internal matches', s.matches], ['Last 24h', s.matches24h], ['Emails sent', s.emailsSent]];
-    el.innerHTML = `<h1>${META.app === 'global' ? 'Worldwide match network' : esc(META.company?.name || 'Your company')}</h1>
+    el.innerHTML = `<h1>${META.app === 'global' ? 'Worldwide match network' : esc(META.company?.name || 'Your AgentMatch Pro account')}</h1>
       <p class="sub">${META.app === 'global'
-        ? 'Buyer searches from every connected MLS are matched against listings from every other MLS. Both agents are emailed the moment a match is found.'
-        : "Your agents' buyer searches are matched against your agents' listings. Both agents are emailed the moment a match is found."}</p>
+        ? "Buyer searches from every connected MLS are matched against every listing and for-sale-by-owner home. Every buyer's agent gets a free potential-match email with the listing agent's details; AgentMatch Pro agents also get the full breakdown, home values, FSBO matches and listing-side emails."
+        : "Your agents get the AgentMatch Pro emails on the network (see Network matches). Company accounts also match their own agents with each other here."}</p>
       <div class="cards">${cards.map(([l, n]) => `<div class="card"><div class="n">${(n ?? 0).toLocaleString()}</div><div class="l">${l}</div></div>`).join('')}</div>
       <div class="panel"><h2>Latest matches</h2>${matchesTable(recent)}</div>`;
     bindMatchClicks(el);
@@ -135,19 +158,19 @@ const views = {
 
   async sources(el) {
     const sources = await api('/api/sources');
-    const brokerage = META.app === 'brokerage';
-    el.innerHTML = `<h1>${brokerage ? 'MLS link' : 'MLS connections'}</h1>
-      <p class="sub">${brokerage
+    const pro = META.app === 'pro';
+    el.innerHTML = `<h1>${pro ? 'MLS link' : 'MLS connections'}</h1>
+      <p class="sub">${pro
         ? 'Link the MLS your company belongs to. Enter your office ID(s) to pull all your agents automatically, or add agents one by one under “Our agents”.'
         : 'Connect each MLS through its RESO Web API. Agents, listings and saved buyer searches are pulled on a schedule and instantly via webhook.'}</p>
-      <div class="panel"><table><tr><th>MLS</th><th>Country</th><th>Endpoint</th>${brokerage ? '<th>Office IDs</th>' : ''}<th>Last sync</th><th></th></tr>
+      <div class="panel"><table><tr><th>MLS</th><th>Country</th><th>Endpoint</th>${pro ? '<th>Office IDs</th>' : ''}<th>Last sync</th><th></th></tr>
       ${sources.map((s) => `<tr><td><b>${esc(s.name)}</b><div class="muted">${esc(s.kind)}</div></td><td>${esc(s.country || '')} ${esc(s.currency)}</td>
         <td class="muted">${esc(s.config.baseUrl || '—')}${s.kind === 'reso' ? `<div>Webhook: <code>${location.origin}/api/sources/${s.id}/webhook</code></div>` : ''}</td>
-        ${brokerage ? `<td>${esc((s.config.officeKeys || []).join(', '))}</td>` : ''}
+        ${pro ? `<td>${esc((s.config.officeKeys || []).join(', '))}</td>` : ''}
         <td>${when(s.lastSyncAt)}${s.lastError ? `<div class="err">${esc(s.lastError)}</div>` : ''}</td>
         <td>${s.kind === 'reso' ? `<button class="btn small" data-sync="${s.id}">Sync now</button>` : ''}</td></tr>`).join('')}
       </table></div>
-      <div class="panel"><h2>${brokerage ? 'Link an MLS' : 'Connect an MLS'}</h2>
+      <div class="panel"><h2>${pro ? 'Link an MLS' : 'Connect an MLS'}</h2>
       <form class="grid" id="f">
         <label>Name<input name="name" required placeholder="e.g. OneKey MLS"></label>
         <label>Country (ISO)<input name="country" required maxlength="2" placeholder="US"></label>
@@ -159,7 +182,7 @@ const views = {
         <label>Client ID<input name="clientId"></label>
         <label>Client secret<input name="clientSecret" type="password"></label>
         <label>Webhook secret<input name="webhookSecret" type="password"></label>
-        ${brokerage ? '<label>Your office ID(s)<input name="officeKeys" placeholder="OFF123, OFF456"></label>' : ''}
+        ${pro ? '<label>Your office ID(s)<input name="officeKeys" placeholder="OFF123, OFF456"></label>' : ''}
         <div class="full"><button class="btn" type="submit">Connect</button></div>
       </form></div>`;
     el.querySelectorAll('[data-sync]').forEach((b) => b.addEventListener('click', async () => {
@@ -170,11 +193,11 @@ const views = {
   },
 
   async agents(el) {
-    const brokerage = META.app === 'brokerage';
-    const sources = brokerage ? (await api('/api/sources')).filter((s) => s.kind === 'reso') : [];
-    el.innerHTML = `<h1>${brokerage ? 'Our agents' : 'Agents'}</h1>
-      <p class="sub">${brokerage ? 'Only agents on this roster are matched with each other.' : 'Every agent registered with a connected MLS (plus brokerages on the Brokerage Edition).'}</p>
-      ${brokerage ? `<div class="panel"><h2>Find agents on your MLS</h2>
+    const pro = META.app === 'pro';
+    const sources = pro ? (await api('/api/sources')).filter((s) => s.kind === 'reso') : [];
+    el.innerHTML = `<h1>${pro ? 'Our agents' : 'Agents'}</h1>
+      <p class="sub">${pro ? 'Agents on this account get the Pro emails on the network. For companies, they are also matched with each other privately.' : 'Every agent registered with a connected MLS (plus agents on AgentMatch Pro accounts).'}</p>
+      ${pro ? `<div class="panel"><h2>Find agents on your MLS</h2>
         <div class="row"><select id="dir-src">${sources.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('')}</select>
         <input id="dir-q" class="grow" placeholder="Name, email, office or MLS ID"><button class="btn" id="dir-go">Search MLS</button></div>
         <div id="dir-out" style="margin-top:10px"></div></div>
@@ -186,17 +209,17 @@ const views = {
       <div class="panel"><div class="row" style="margin-bottom:10px"><input id="q" class="grow" placeholder="Search agents"><button class="btn ghost" id="go">Search</button></div>
       <div id="list"></div></div>`;
     const load = async () => {
-      const rows = await api(`/api/agents?limit=200&q=${encodeURIComponent($('#q', el).value)}${brokerage ? '&roster=1' : ''}`);
+      const rows = await api(`/api/agents?limit=200&q=${encodeURIComponent($('#q', el).value)}${pro ? '&roster=1' : ''}`);
       $('#list', el).innerHTML = `<table><tr><th>Agent</th><th>Office</th><th>Contact</th><th>MLS</th><th></th></tr>
         ${rows.map((a) => `<tr class="click" data-agent="${a.id}"><td><b>${esc(a.name)}</b></td><td>${esc(a.officeName || '')}</td>
           <td>${esc(a.email || '')}<div class="muted">${esc(a.phone || '')}</div></td><td class="muted">${esc(a.sourceName)}</td>
-          <td>${brokerage ? `<button class="btn small ghost" data-remove="${a.id}">Remove</button>` : a.optedOut ? '<span class="err">unsubscribed</span>' : ''}</td></tr>`).join('')}</table>`;
+          <td>${pro ? `<button class="btn small ghost" data-remove="${a.id}">Remove</button>` : a.optedOut ? '<span class="err">unsubscribed</span>' : ''}</td></tr>`).join('')}</table>`;
       el.querySelectorAll('[data-agent]').forEach((tr) => tr.addEventListener('click', (e) => { if (!e.target.dataset.remove) showAgent(tr.dataset.agent); }));
       el.querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', async () => { await api(`/api/roster/${b.dataset.remove}`, { method: 'DELETE' }); load(); }));
     };
     $('#go', el).addEventListener('click', load);
     $('#q', el).addEventListener('keydown', (e) => e.key === 'Enter' && load());
-    if (brokerage) {
+    if (pro) {
       $('#dir-go', el).addEventListener('click', async () => {
         try {
           const srcId = $('#dir-src', el).value;
@@ -216,7 +239,7 @@ const views = {
   },
 
   async searches(el) {
-    const agents = await api(`/api/agents?limit=500${META.app === 'brokerage' ? '&roster=1' : ''}`);
+    const agents = await api(`/api/agents?limit=500${META.app === 'pro' ? '&roster=1' : ''}`);
     el.innerHTML = `<h1>Buyer searches</h1><p class="sub">Pulled from each MLS's saved searches, or entered here. Each one is matched against every listing in scope.</p>
       <div class="panel"><h2>New buyer search</h2><form class="grid" id="f">
         <label class="full">Buyer's agent<select name="agentId" required>${agents.map((a) => `<option value="${a.id}">${esc(a.name)} – ${esc(a.officeName || a.sourceName)}</option>`).join('')}</select></label>
@@ -274,7 +297,7 @@ const views = {
   },
 
   async listings(el) {
-    const agents = await api(`/api/agents?limit=500${META.app === 'brokerage' ? '&roster=1' : ''}`);
+    const agents = await api(`/api/agents?limit=500${META.app === 'pro' ? '&roster=1' : ''}`);
     el.innerHTML = `<h1>Listings</h1><p class="sub">Every new or changed listing is matched against all buyer searches in scope immediately.</p>
       <div class="panel"><h2>Add a listing</h2><form class="grid" id="f">
         <label class="full">Listing agent<select name="agentId" required>${agents.map((a) => `<option value="${a.id}">${esc(a.name)} – ${esc(a.officeName || a.sourceName)}</option>`).join('')}</select></label>
@@ -322,20 +345,51 @@ const views = {
     load();
   },
 
+  async fsbo(el) {
+    el.innerHTML = `<h1>For sale by owner</h1>
+      <p class="sub">Homes owners sell themselves, from the public <a href="/sell.html" target="_blank">sell your home</a> form or a licensed FSBO data feed. They are matched against every buyer search; AgentMatch Pro buyer's agents get the match with the seller's details and estimated value.</p>
+      <div class="panel" id="list">Loading…</div>
+      <div class="panel"><h2>Import from an FSBO data feed</h2>
+        <p class="muted">JSON array of homes: sellerName, sellerEmail, sellerPhone, address, city, state, postalCode, country, price, currency, beds, baths, area (sq ft), propertySubType, features. Only import homes whose owners agreed to be contacted.</p>
+        <form id="f-imp"><textarea name="records" placeholder='[{"sellerName":"…","sellerEmail":"…","address":"…","city":"…","country":"US","price":500000}]'></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn" type="submit">Import</button></div></form></div>`;
+    const rows = await api('/api/listings?kind=fsbo&limit=300');
+    $('#list', el).innerHTML = rows.length ? `<table><tr><th>Home</th><th>Price</th><th>Details</th><th>Seller</th><th>Status</th></tr>
+      ${rows.map((l) => `<tr class="click" data-listing="${l.id}"><td><b>${esc(l.address)}</b><div class="muted">${esc(l.city)}, ${esc(l.state || '')} ${esc(l.postalCode || '')} ${esc(l.country)}</div></td>
+        <td>${money(l.price, l.currency)}</td><td>${l.beds ?? '?'} bd · ${l.baths ?? '?'} ba<div class="muted">${esc(l.propertySubType || '')}</div></td>
+        <td>${esc(l.seller?.name)}<div class="muted">${esc(l.seller?.email)} ${esc(l.seller?.phone || '')}</div></td><td>${esc(l.status)}</td></tr>`).join('')}</table>`
+      : '<p class="muted">No for-sale-by-owner homes yet.</p>';
+    el.querySelectorAll('[data-listing]').forEach((tr) => tr.addEventListener('click', async () => {
+      const [l, ms] = await Promise.all([api(`/api/listings/${tr.dataset.listing}`), api(`/api/matches?listingId=${tr.dataset.listing}`)]);
+      modal(`<h2>${fsboTag} ${esc(l.address)}, ${esc(l.city)}</h2><p class="muted">${money(l.price, l.currency)} · ${l.beds ?? '?'} bd · ${l.baths ?? '?'} ba · ${sqft(l.areaSqm)}</p>
+        <div class="two">${sellerBox(l.seller)}${valuationBox(l.valuation, l)}</div>
+        <h2 style="margin-top:16px">Matching buyers (${ms.length})</h2><div id="fm">${matchesTable(ms)}</div>`);
+      bindMatchClicks($('#fm'));
+    }));
+    onSubmit($('#f-imp', el), async (d) => {
+      let records;
+      try { records = JSON.parse(d.records || '[]'); } catch { throw new Error('Not valid JSON'); }
+      const r = await api('/api/fsbo/import', { method: 'POST', body: { records } });
+      toast(`Imported ${r.imported} – ${r.matches} buyer matches${r.errors.length ? `, ${r.errors.length} errors` : ''}`);
+      route();
+    });
+  },
+
   async network(el) {
-    el.innerHTML = '<h1>Global network matches</h1><p class="sub">Matches between your agents and agents at other companies, found by the AgentMatch Global Network.</p><div class="panel" id="list">Loading…</div>';
+    el.innerHTML = '<h1>Network matches</h1><p class="sub">Every match the AgentMatch Global Network found for your agents, on either side, including for-sale-by-owner homes. Click one for the full breakdown, home value and contact details.</p><div class="panel" id="list">Loading…</div>';
     try {
       const rows = await api('/api/network-matches');
-      $('#list', el).innerHTML = rows.length ? matchesTable(rows).replace(/class="click" /g, '') : '<p class="muted">No network matches yet. Turn on “Share with the global network” under Company.</p>';
+      $('#list', el).innerHTML = rows.length ? matchesTable(rows) : '<p class="muted">No network matches yet. Turn on the network link under Account.</p>';
+      bindMatchClicks($('#list', el), '/api/network-matches');
     } catch (e) { $('#list', el).innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   },
 
   async outbox(el) {
     const rows = await api('/api/outbox?limit=300');
-    el.innerHTML = `<h1>Emails</h1><p class="sub">Every match sends two emails: one to the buyer's agent and one to the listing agent.</p>
+    el.innerHTML = `<h1>Emails</h1><p class="sub">Every buyer's agent gets an email about a potential match. Pro agents get the full version, listing agents on Pro hear when their listing matches, and Pro buyer's agents get for-sale-by-owner matches.</p>
       <div class="panel"><table><tr><th>To</th><th>Type</th><th>Subject</th><th>Status</th><th>Created</th></tr>
       ${rows.map((e) => `<tr class="click" data-email="${e.id}"><td>${esc(e.to_name || '')}<div class="muted">${esc(e.to_email)}</div></td>
-        <td>${e.kind === 'buyer_agent' ? "Buyer's agent" : 'Listing agent'}</td><td>${esc(e.subject)}</td>
+        <td>${esc(EMAIL_KINDS[e.kind] || e.kind)}</td><td>${esc(e.subject)}</td>
         <td class="${e.status === 'sent' ? 'ok' : e.status === 'failed' ? 'err' : 'muted'}">${esc(e.status)}${e.error ? `<div class="muted">${esc(e.error)}</div>` : ''}</td>
         <td class="muted">${when(e.created_at)}</td></tr>`).join('')}</table></div>`;
     el.querySelectorAll('[data-email]').forEach((tr) => tr.addEventListener('click', async () => {
@@ -347,19 +401,19 @@ const views = {
 
   async plans(el) {
     const [subs, tenants] = await Promise.all([api('/api/subscriptions'), api('/api/tenants')]);
-    el.innerHTML = `<h1>Plans & brokerages</h1>
-      <p class="sub">${META.requireSubscription ? 'Matching runs for agents covered by a plan (individually, through their office, or because their brokerage runs the Brokerage Edition). When either agent in a match is covered, both are emailed.' : 'Plan enforcement is off (REQUIRE_SUBSCRIPTION=false): every agent is matched.'}</p>
+    el.innerHTML = `<h1>Plans & Pro accounts</h1>
+      <p class="sub">${META.requireSubscription ? "Every buyer's agent gets free potential-match emails. Agents covered by AgentMatch Pro (bought for them, their office, or by their company's Pro account) also get the full breakdown and home value, emails when their listings match a buyer, and for-sale-by-owner matches with the seller's details." : 'REQUIRE_SUBSCRIPTION=false: every agent gets the Pro emails.'}</p>
       <div class="two"><div class="panel"><h2>Add a plan</h2><form class="grid" id="f-sub">
-        <label>Covers<select name="scope"><option value="agent">One agent (agent ID)</option><option value="office">An office ("sourceId:officeKey")</option><option value="source">An entire MLS / brokerage (source ID)</option></select></label>
+        <label>Covers<select name="scope"><option value="agent">One agent (agent ID)</option><option value="office">An office ("sourceId:officeKey")</option><option value="source">An entire MLS or Pro account (source ID)</option></select></label>
         <label>Reference<input name="ref" required placeholder="e.g. 12 or 1:LI-NSRG"></label>
         <label>Plan<input name="plan" value="pro"></label><label>Expires<input name="expiresAt" type="date"></label>
         <div class="full"><button class="btn" type="submit">Add plan</button></div></form></div>
-      <div class="panel"><h2>Brokerage Edition link</h2><p class="muted">Create an API key for a company running the Brokerage Edition so it can share its agents, listings and buyer searches with the network.</p>
-        <form class="row" id="f-ten"><input name="name" class="grow" required placeholder="Company name"><button class="btn" type="submit">Create key</button></form><div id="key"></div></div></div>
+      <div class="panel"><h2>New AgentMatch Pro account</h2><p class="muted">Create the API key for a company or individual agent who bought AgentMatch Pro. Every agent they add gets the Pro emails.</p>
+        <form class="row" id="f-ten"><input name="name" class="grow" required placeholder="Company or agent name"><button class="btn" type="submit">Create key</button></form><div id="key"></div></div></div>
       <div class="panel"><h2>Plans</h2><table><tr><th>ID</th><th>Covers</th><th>Plan</th><th>Status</th><th>Expires</th><th></th></tr>
         ${subs.map((s) => `<tr><td>${s.id}</td><td>${esc(s.scope)} ${esc(s.ref)}</td><td>${esc(s.plan)}</td><td>${esc(s.status)}</td><td>${esc(s.expires_at || '—')}</td>
         <td>${s.status === 'active' ? `<button class="btn small ghost" data-cancel="${s.id}">Cancel</button>` : ''}</td></tr>`).join('')}</table></div>
-      <div class="panel"><h2>Linked brokerages</h2><table><tr><th>Company</th><th>Source ID</th><th>Since</th></tr>
+      <div class="panel"><h2>Pro accounts</h2><table><tr><th>Account</th><th>Source ID</th><th>Since</th></tr>
         ${tenants.map((t) => `<tr><td>${esc(t.name)}</td><td>${t.source_id}</td><td>${when(t.created_at)}</td></tr>`).join('')}</table></div>`;
     onSubmit($('#f-sub', el), async (d) => { const r = await api('/api/subscriptions', { method: 'POST', body: d }); toast(`Plan added – ${r.rematched} new match(es)`); route(); });
     onSubmit($('#f-ten', el), async (d) => {
@@ -371,12 +425,13 @@ const views = {
 
   async company(el) {
     const c = await api('/api/company');
-    el.innerHTML = `<h1>Company settings</h1><p class="sub">Matching in this edition only pairs agents on your roster. Turn on sharing to also match your agents with every other agent on the AgentMatch Global Network.</p>
+    el.innerHTML = `<h1>Account</h1><p class="sub">Link this account to the AgentMatch Global Network with the API key you received when you bought AgentMatch Pro. Every agent on the account then gets the Pro emails: the full breakdown and home value, emails when their listings match a buyer, and for-sale-by-owner matches with the seller's details.</p>
       <div class="panel"><form class="grid" id="f">
-        <label>Company name<input name="name" value="${esc(c.name || '')}" required></label>
+        <label>Account type<select name="accountType"><option value="company" ${c.accountType !== 'individual' ? 'selected' : ''}>Company</option><option value="individual" ${c.accountType === 'individual' ? 'selected' : ''}>Individual agent</option></select></label>
+        <label>Company or agent name<input name="name" value="${esc(c.name || '')}" required></label>
         <label>Global Network URL<input name="globalUrl" value="${esc(c.globalUrl || '')}" placeholder="https://network.agentmatch.com"></label>
         <label>Global Network API key<input name="globalApiKey" type="password" value="${esc(c.globalApiKey || '')}"></label>
-        <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="shareToGlobal" ${c.shareToGlobal ? 'checked' : ''}> Share our agents, listings and buyer searches with the global network</label>
+        <label class="full" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" name="shareToGlobal" ${c.shareToGlobal ? 'checked' : ''}> Link to the global network (shares our agents, listings and buyer searches)</label>
         <div class="full row"><button class="btn" type="submit">Save</button><button class="btn ghost" type="button" id="push">Push now</button></div></form>
         ${c.lastPush ? `<p class="muted">Last push ${when(c.lastPush.at)}: ${c.lastPush.agents} agents, ${c.lastPush.listings} listings, ${c.lastPush.searches} searches, ${c.lastPush.matches} new network matches${c.lastPush.errors?.length ? ` <span class="err">(${c.lastPush.errors.length} errors)</span>` : ''}</p>` : ''}</div>`;
     onSubmit($('#f', el), async (d) => { await api('/api/company', { method: 'PUT', body: d }); toast('Saved'); await loadMeta(); route(); });
@@ -388,8 +443,8 @@ const views = {
 
 const TABS = {
   global: [['dashboard', 'Dashboard'], ['sources', 'MLS connections'], ['agents', 'Agents'], ['searches', 'Buyer searches'],
-    ['listings', 'Listings'], ['matches', 'Matches'], ['outbox', 'Emails'], ['plans', 'Plans & brokerages']],
-  brokerage: [['dashboard', 'Dashboard'], ['company', 'Company'], ['sources', 'MLS link'], ['agents', 'Our agents'],
+    ['listings', 'Listings'], ['fsbo', 'For sale by owner'], ['matches', 'Matches'], ['outbox', 'Emails'], ['plans', 'Plans & Pro accounts']],
+  pro: [['dashboard', 'Dashboard'], ['company', 'Account'], ['sources', 'MLS link'], ['agents', 'Our agents'],
     ['searches', 'Buyer searches'], ['listings', 'Listings'], ['matches', 'Matches'], ['network', 'Network matches'], ['outbox', 'Emails']],
 };
 
@@ -409,7 +464,7 @@ async function route() {
 
 async function loadMeta() {
   META = await api('/api/meta');
-  $('#app-name').textContent = META.app === 'brokerage' && META.company?.name ? `${META.company.name} · AgentMatch Brokerage` : META.name;
+  $('#app-name').textContent = META.app === 'pro' && META.company?.name ? `${META.company.name} · AgentMatch Pro` : META.name;
   document.title = META.name;
 }
 

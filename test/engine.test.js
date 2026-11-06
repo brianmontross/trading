@@ -33,7 +33,7 @@ test('a new listing matching a buyer search emails both agents immediately', asy
 
   assert.equal(matches.length, 1);
   assert.equal(transport.sent.length, 2);
-  const toBuyer = transport.sent.find((m) => m.kind === 'buyer_agent');
+  const toBuyer = transport.sent.find((m) => m.kind === 'buyer_agent_pro');
   const toLister = transport.sent.find((m) => m.kind === 'listing_agent');
 
   assert.equal(toBuyer.to, 'bea@uk.example');
@@ -92,25 +92,87 @@ test('unsubscribed agents are skipped but the other agent is still emailed', asy
   engine.ingestListing(us.id, listing);
   await engine.idle();
   assert.deepEqual(transport.sent.map((m) => m.kind), ['listing_agent']);
-  assert.equal(store.listOutbox().find((e) => e.kind === 'buyer_agent').status, 'skipped');
+  assert.equal(store.listOutbox().find((e) => e.kind === 'buyer_agent_pro').status, 'skipped');
 });
 
-test('with plans required, a match needs the buyer or listing agent to be covered', () => {
-  const { engine, us, uk, listing, search, store } = setup({ requireSubscription: true });
+test('free tier: every buyer agent gets a potential-match email with the listing agent; listing agents need Pro', async () => {
+  const { engine, us, uk, listing, search, transport } = setup({ requireSubscription: true });
   engine.ingestSearch(uk.id, search);
-  assert.equal(engine.ingestListing(us.id, listing).matches.length, 0);
-
-  store.addSubscription({ scope: 'office', ref: `${us.id}:USO` });
-  assert.equal(engine.rematchAll(), 1);
+  assert.equal(engine.ingestListing(us.id, listing).matches.length, 1);
+  await engine.idle();
+  assert.deepEqual(transport.sent.map((m) => m.kind), ['buyer_agent']);
+  const e = transport.sent[0];
+  assert.equal(e.to, 'bea@uk.example');
+  assert.match(e.subject, /^Potential match for your buyer/);
+  assert.match(e.text, /lou@us\.example/); // listing agent contact
+  assert.match(e.text, /WHAT YOUR BUYER IS LOOKING FOR/);
+  assert.match(e.text, /AgentMatch Pro/); // upgrade offer
+  assert.doesNotMatch(e.text, /ESTIMATED VALUE|WHAT MATCHED AND WHAT DIDN'T/); // Pro-only content
 });
 
-test('a plan bought on one MLS profile covers the same agent on another MLS', () => {
-  const { engine, us, uk, listing, search, store } = setup({ requireSubscription: true });
+test('Pro listing agent also gets "your listing matched a buyer"', async () => {
+  const { engine, us, uk, listing, search, store, transport } = setup({ requireSubscription: true });
+  store.addSubscription({ scope: 'office', ref: `${us.id}:USO` });
+  engine.ingestSearch(uk.id, search);
+  engine.ingestListing(us.id, listing);
+  await engine.idle();
+  assert.deepEqual(transport.sent.map((m) => m.kind).sort(), ['buyer_agent', 'listing_agent']);
+  assert.match(transport.sent.find((m) => m.kind === 'listing_agent').text, /bea@uk\.example/);
+});
+
+test('Pro buyer agent gets the full breakdown and the estimated value', async () => {
+  const { engine, us, uk, listing, search, store, transport, buyer } = setup({ requireSubscription: true });
+  store.addSubscription({ scope: 'agent', ref: buyer });
+  for (let i = 0; i < 5; i++) {
+    engine.ingestListing(us.id, { ...listing, listingKey: `C${i}`, status: 'Closed', price: 800000 + i * 20000, areaSqm: 250 + i * 5 });
+  }
+  engine.ingestSearch(uk.id, search);
+  engine.ingestListing(us.id, listing);
+  await engine.idle();
+  const e = transport.sent.find((m) => m.kind === 'buyer_agent_pro');
+  assert.match(e.text, /WHAT MATCHED AND WHAT DIDN'T/);
+  assert.match(e.text, /ESTIMATED VALUE: \$\d/);
+});
+
+test('for-sale-by-owner homes go only to Pro buyer agents, with the seller details', async () => {
+  const { engine, uk, listing, search, store, transport, buyer } = setup({ requireSubscription: true });
+  const fsbo = store.createSource({ name: 'For Sale By Owner', kind: 'fsbo' });
+  engine.ingestSearch(uk.id, search);
+  const owner = { ...listing, listingKey: 'F1', agentKey: undefined, kind: 'fsbo', sellerName: 'Olive Owner', sellerEmail: 'olive@home.example', sellerPhone: '+1 631 555 0199' };
+  const { matches } = engine.ingestListing(fsbo.id, owner);
+  await engine.idle();
+  assert.equal(matches.length, 1);
+  assert.equal(transport.sent.length, 0); // free agent: nothing, seller details are Pro
+  assert.equal(store.getMatch(matches[0].id).notifiedAt, null);
+
+  store.addSubscription({ scope: 'agent', ref: buyer });
+  engine.rematchAll(); // after upgrading, held FSBO matches are sent
+  await engine.idle();
+  assert.deepEqual(transport.sent.map((m) => m.kind), ['fsbo_buyer_agent']);
+  const e = transport.sent[0];
+  assert.match(e.subject, /^For sale by owner match/);
+  assert.match(e.text, /Olive Owner/);
+  assert.match(e.text, /olive@home\.example/);
+  assert.match(e.text, /\+1 631 555 0199/);
+});
+
+test('organization scope never includes for-sale-by-owner homes', () => {
+  const { engine, uk, listing, search, store } = setup({ scope: 'organization' });
+  const fsbo = store.createSource({ name: 'FSBO', kind: 'fsbo' });
+  engine.ingestSearch(uk.id, search);
+  const owner = { ...listing, listingKey: 'F2', agentKey: undefined, kind: 'fsbo', sellerName: 'O', sellerEmail: 'o@x.example' };
+  assert.equal(engine.ingestListing(fsbo.id, owner).matches.length, 0);
+});
+
+test('a plan bought on one MLS profile covers the same agent on another MLS', async () => {
+  const { engine, us, uk, listing, search, store, transport } = setup({ requireSubscription: true });
   const other = store.createSource({ name: 'Other MLS', country: 'US' });
   const twin = engine.ingestAgent(other.id, { memberKey: 'X9', firstName: 'Bea', lastName: 'Buyer', email: 'BEA@uk.example' });
   store.addSubscription({ scope: 'agent', ref: twin });
   engine.ingestSearch(uk.id, search);
-  assert.equal(engine.ingestListing(us.id, listing).matches.length, 1);
+  engine.ingestListing(us.id, listing);
+  await engine.idle();
+  assert.deepEqual(transport.sent.map((m) => m.kind), ['buyer_agent_pro']);
 });
 
 test('organization scope only pairs agents on the company roster', () => {

@@ -1,16 +1,19 @@
 // The match engine. Every time a listing or a buyer search is created or
-// changed (from an MLS sync, an MLS webhook, a federated brokerage or a manual
-// entry) it is immediately scored against the other side, and new qualifying
-// matches are emailed to both agents right away.
+// changed (from an MLS sync, an MLS webhook, a Pro account, a For Sale By Owner
+// submission or a manual entry) it is immediately scored against the other
+// side, and new qualifying matches are emailed right away (see Notifier for
+// who gets which email).
 
 import { evaluate, normalizeCriteria } from './matching.js';
 import { FxTable } from './units.js';
 
 /**
- * Decides who the service runs for. A match is processed when the buyer's
- * agent or the listing agent is covered by a purchased plan: individually,
- * through their office/brokerage, or because their brokerage runs the
- * Brokerage Edition. With requireSubscription=false everyone is covered.
+ * Decides who gets the paid (AgentMatch Pro) features: the full match
+ * breakdown and home value, "your listing matched a buyer" emails, and For
+ * Sale By Owner matches with the seller's contact details. An agent is covered
+ * by a plan bought for them, for their office, or by their company's Pro
+ * account. Every buyer's agent gets the free "potential match" email either
+ * way. With requireSubscription=false everyone is covered (the Pro app itself).
  */
 export class Entitlements {
   constructor({ store, requireSubscription = false }) {
@@ -22,7 +25,7 @@ export class Entitlements {
     if (!this.requireSubscription) return true;
     if (!agent) return false;
     // The same person can be registered on several MLSs (and via a federated
-    // brokerage); a plan bought on any of those profiles covers all of them.
+    // Pro account); a plan bought on any of those profiles covers all of them.
     const profiles = agent.email ? this.store.agentsByEmail(agent.email) : [agent];
     return profiles.some((a) => this.store.hasActiveSubscription('agent', a.id)
       || (a.officeKey && this.store.hasActiveSubscription('office', `${a.sourceId}:${a.officeKey}`))
@@ -108,13 +111,17 @@ export class MatchEngine {
   }
 
   inScope(search, listing, buyerAgent, listingAgent) {
-    if (!buyerAgent || !listingAgent) return false;
+    if (!buyerAgent) return false;
+    if (listing.kind === 'fsbo') return this.scope !== 'organization'; // owners sell directly; no listing agent
+    if (!listingAgent) return false;
     if (buyerAgent.id === listingAgent.id) return false;
     if (buyerAgent.email && buyerAgent.email === listingAgent.email) return false; // same person on two MLSs
     if (this.scope === 'organization') return buyerAgent.inRoster && listingAgent.inRoster;
-    // A brokerage running the Brokerage Edition already handles its internal
-    // matches; the global network only adds matches across companies.
+    // A company on AgentMatch Pro already matches its own agents with each
+    // other; the global network only adds matches across companies.
     if (buyerAgent.sourceKind === 'federated' && search.sourceId === listing.sourceId) return false;
+    const companies = new Set(this.store.tenantSourcesForEmail(buyerAgent.email));
+    if (companies.size && this.store.tenantSourcesForEmail(listingAgent.email).some((id) => companies.has(id))) return false;
     return true;
   }
 
@@ -129,7 +136,6 @@ export class MatchEngine {
       if (existing?.active) this.store.deactivateMatch(search.id, listing.id);
       return null;
     }
-    if (!this.entitlements.covers(buyerAgent) && !this.entitlements.covers(listingAgent)) return null;
 
     const row = this.store.upsertMatch(search.id, listing.id, result, true);
     const isNew = !existing || !existing.active;

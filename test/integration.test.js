@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { startAllMocks } from '../src/mock-mls/server.js';
 import { createGlobalApp } from '../src/apps/global/server.js';
-import { createBrokerageApp } from '../src/apps/brokerage/server.js';
+import { createProApp } from '../src/apps/pro/server.js';
 import { createTransport } from '../src/core/email/transports.js';
 
 const quiet = { info() {}, error() {} };
@@ -33,7 +33,7 @@ const waitFor = async (fn, ms = 3000) => {
 before(async () => {
   mocks = await startAllMocks({ ports: {}, log: quiet });
   global = createGlobalApp({ dbFile: ':memory:', transport: gMail, requireSubscription: false, adminToken: ADMIN, log: quiet });
-  brokerage = createBrokerageApp({ dbFile: ':memory:', transport: bMail, adminToken: ADMIN, log: quiet });
+  brokerage = createProApp({ dbFile: ':memory:', transport: bMail, adminToken: ADMIN, log: quiet });
   gUrl = await listen(global.server);
   bUrl = await listen(brokerage.server);
 });
@@ -91,6 +91,29 @@ test('an MLS webhook makes a new listing match and email within the request', as
   const detail = (await call(gUrl, `/api/matches/${ms[0].id}`)).body;
   assert.ok(detail.criteria.length >= 3);
   assert.equal(detail.listingAgent.email.endsWith('northshorerealty.example'), true);
+});
+
+test('for-sale-by-owner form: needs consent, then matches buyers and emails Pro agents with the seller details', async () => {
+  const home = {
+    sellerName: 'Olive Owner', sellerEmail: 'olive@home.example', sellerPhone: '+1 631 555 0199',
+    address: '12 Owner Ln', city: 'Huntington', state: 'NY', postalCode: '11743', country: 'US', lat: 40.87, lng: -73.43,
+    price: 50000, currency: 'USD', beds: 7, baths: 6, area: 6000, propertyType: 'Residential', propertySubType: 'Single Family Residence',
+    yearBuilt: 2025, features: 'pool,garage,fireplace,view,waterfront,basement,cooling',
+  };
+  assert.equal((await call(gUrl, '/api/fsbo', { method: 'POST', body: home, token: null })).status, 400);
+  const before = gMail.sent.length;
+  const r = await call(gUrl, '/api/fsbo', { method: 'POST', body: { ...home, consent: true }, token: null });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.ok(r.body.matchedBuyers > 0);
+  assert.ok(r.body.valuation?.estimate > 0, 'owner sees an estimated value');
+  await global.ctx.engine.idle();
+  const sent = gMail.sent.slice(before);
+  assert.equal(sent.length, r.body.matchedBuyers);
+  assert.ok(sent.every((e) => e.kind === 'fsbo_buyer_agent' && /olive@home\.example/.test(e.text) && /ESTIMATED VALUE/.test(e.text)));
+  // Bots filling the hidden field are silently dropped.
+  const bot = await call(gUrl, '/api/fsbo', { method: 'POST', body: { ...home, consent: true, website: 'spam' }, token: null });
+  assert.equal(bot.status, 200);
+  assert.equal((await call(gUrl, '/api/listings?kind=fsbo')).body.length, 1);
 });
 
 test('webhook rejects a wrong secret', async () => {
@@ -153,6 +176,11 @@ test('brokerage edition matches only its own agents and federates to the network
 
   const net = (await call(bUrl, '/api/network-matches')).body;
   assert.ok(net.length > 0);
+  const detail = (await call(bUrl, `/api/network-matches/${net[0].id}`)).body;
+  assert.ok(detail.criteria.length > 0 && 'valuation' in detail);
+  // Matches that don't involve this account's agents aren't visible to it.
+  const others = global.ctx.store.listMatches({ limit: 1000 }).find((m) => !net.some((n) => n.id === m.id));
+  assert.equal((await call(bUrl, `/api/network-matches/${others.id}`)).status, 404);
 
   // Bad API key is refused.
   const bad = await call(gUrl, '/api/federation/push', { method: 'POST', body: {}, token: 'amk_wrong' });

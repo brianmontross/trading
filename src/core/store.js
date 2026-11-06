@@ -45,6 +45,8 @@ function hydrateListing(r) {
     propertySubType: r.property_sub_type, yearBuilt: r.year_built,
     features: json(r.features, []), photoUrl: r.photo_url, url: r.url, remarks: r.remarks,
     modifiedAt: r.modified_at, updatedAt: r.updated_at,
+    kind: r.kind || 'mls',
+    seller: r.kind === 'fsbo' ? { name: r.seller_name, email: r.seller_email, phone: r.seller_phone } : null,
     agentName: r.agent_first != null || r.agent_last != null ? [r.agent_first, r.agent_last].filter(Boolean).join(' ') : undefined,
   };
 }
@@ -62,7 +64,8 @@ function hydrateSearch(r) {
 
 const LISTING_FIELDS = ['mlsNumber', 'status', 'address', 'city', 'county', 'state', 'postalCode', 'country',
   'lat', 'lng', 'price', 'currency', 'beds', 'baths', 'areaSqm', 'lotSqm', 'propertyType',
-  'propertySubType', 'yearBuilt', 'features', 'photoUrl', 'url', 'remarks', 'agentId'];
+  'propertySubType', 'yearBuilt', 'features', 'photoUrl', 'url', 'remarks', 'agentId',
+  'kind', 'sellerName', 'sellerEmail', 'sellerPhone'];
 
 export class Store {
   constructor(db) {
@@ -154,6 +157,13 @@ export class Store {
       JOIN sources s ON s.id=a.source_id WHERE a.email=?`).all(String(email).toLowerCase()).map(hydrateAgent);
   }
 
+  /** Pro accounts (tenants) that cover an agent, by email across all profiles. */
+  tenantSourcesForEmail(email) {
+    if (!email) return [];
+    return this.db.prepare(`SELECT DISTINCT a.source_id AS id FROM agents a JOIN tenants t ON t.source_id=a.source_id
+      WHERE a.email=?`).all(String(email).toLowerCase()).map((r) => r.id);
+  }
+
   setRoster(agentId, inRoster) {
     this.db.prepare('UPDATE agents SET in_roster=? WHERE id=?').run(inRoster ? 1 : 0, agentId);
   }
@@ -179,12 +189,14 @@ export class Store {
     values.country = values.country?.toUpperCase() ?? null;
     values.currency = values.currency?.toUpperCase() ?? null;
     values.features = values.features || [];
+    values.kind = values.kind === 'fsbo' ? 'fsbo' : 'mls';
+    values.sellerEmail = values.sellerEmail?.toLowerCase() ?? null;
     const contentHash = hash(values);
     const existing = this.db.prepare('SELECT id, content_hash FROM listings WHERE source_id=? AND listing_key=?').get(sourceId, String(l.listingKey));
     if (existing && existing.content_hash === contentHash) return { id: existing.id, changed: false };
     const cols = ['mls_number', 'status', 'address', 'city', 'county', 'state', 'postal_code', 'country', 'lat', 'lng',
       'price', 'currency', 'beds', 'baths', 'area_sqm', 'lot_sqm', 'property_type', 'property_sub_type', 'year_built',
-      'features', 'photo_url', 'url', 'remarks', 'agent_id'];
+      'features', 'photo_url', 'url', 'remarks', 'agent_id', 'kind', 'seller_name', 'seller_email', 'seller_phone'];
     const vals = LISTING_FIELDS.map((f) => (f === 'features' ? JSON.stringify(values.features) : values[f]));
     if (existing) {
       this.db.prepare(`UPDATE listings SET ${cols.map((c) => `${c}=?`).join(', ')}, content_hash=?, modified_at=?, updated_at=? WHERE id=?`)
@@ -201,9 +213,10 @@ export class Store {
       FROM listings l JOIN sources s ON s.id=l.source_id LEFT JOIN agents a ON a.id=l.agent_id WHERE l.id=?`).get(id));
   }
 
-  listListings({ q, sourceId, agentId, limit = 100, offset = 0 } = {}) {
+  listListings({ q, sourceId, agentId, kind, limit = 100, offset = 0 } = {}) {
     const where = [];
     const args = [];
+    if (kind) { where.push('l.kind=?'); args.push(kind); }
     if (q) { where.push('(l.address LIKE ? OR l.city LIKE ? OR l.postal_code LIKE ? OR l.mls_number = ?)'); args.push(`%${q}%`, `%${q}%`, `${q}%`, q); }
     if (sourceId) { where.push('l.source_id=?'); args.push(sourceId); }
     if (agentId) { where.push('l.agent_id=?'); args.push(agentId); }
@@ -229,6 +242,32 @@ export class Store {
     if (!where.length) return [];
     return this.db.prepare(`SELECT l.*, s.name AS source_name FROM listings l JOIN sources s ON s.id=l.source_id
       WHERE ${where.join(' OR ')}`).all(...args).map(hydrateListing);
+  }
+
+  /** Rough coordinates for a city: the middle of the homes we have there. */
+  cityCenter(city, country) {
+    const rows = this.db.prepare(`SELECT lat, lng FROM listings WHERE lower(city)=lower(?) AND country=? AND lat IS NOT NULL AND lng IS NOT NULL`)
+      .all(String(city ?? ''), String(country ?? '').toUpperCase());
+    if (!rows.length) return null;
+    const mid = (xs) => xs.sort((a, b) => a - b)[Math.floor(xs.length / 2)];
+    return { lat: mid(rows.map((r) => r.lat)), lng: mid(rows.map((r) => r.lng)) };
+  }
+
+  /** Nearby homes with a price and size, used to estimate a home's value. */
+  compsFor(listing, { radiusKm = 4 } = {}) {
+    const args = [listing.id ?? -1, listing.country];
+    let near;
+    if (listing.lat != null && listing.lng != null) {
+      const dLat = radiusKm / 111;
+      const dLng = radiusKm / (111 * Math.max(Math.cos((listing.lat * Math.PI) / 180), 0.01));
+      near = 'l.lat BETWEEN ? AND ? AND l.lng BETWEEN ? AND ?';
+      args.push(listing.lat - dLat, listing.lat + dLat, listing.lng - dLng, listing.lng + dLng);
+    } else {
+      near = 'lower(l.city) = lower(?)';
+      args.push(listing.city ?? '');
+    }
+    return this.db.prepare(`SELECT l.* FROM listings l WHERE l.id <> ? AND l.country = ? AND ${near}
+      AND l.price > 0 AND l.area_sqm > 0`).all(...args).map(hydrateListing);
   }
 
   // ---------- searches ----------
@@ -324,7 +363,7 @@ export class Store {
     if (listingId) { where.push('m.listing_id=?'); args.push(listingId); }
     if (minScore) { where.push('m.score>=?'); args.push(minScore); }
     const rows = this.db.prepare(`SELECT m.*, se.name AS search_name, se.agent_id AS buyer_agent_id,
-        l.address, l.city, l.country, l.price, l.currency, l.agent_id AS listing_agent_id,
+        l.address, l.city, l.country, l.price, l.currency, l.agent_id AS listing_agent_id, l.kind, l.seller_name,
         ba.first_name || ' ' || ba.last_name AS buyer_agent_name, la.first_name || ' ' || la.last_name AS listing_agent_name,
         ss.name AS buyer_source, ls.name AS listing_source
       FROM matches m JOIN searches se ON se.id=m.search_id JOIN listings l ON l.id=m.listing_id
@@ -337,6 +376,7 @@ export class Store {
       address: r.address, city: r.city, country: r.country, price: r.price, currency: r.currency,
       buyerAgentId: r.buyer_agent_id, buyerAgentName: r.buyer_agent_name, buyerSource: r.buyer_source,
       listingAgentId: r.listing_agent_id, listingAgentName: r.listing_agent_name, listingSource: r.listing_source,
+      kind: r.kind, sellerName: r.seller_name,
     }));
   }
 
@@ -383,11 +423,11 @@ export class Store {
   // ---------- tenants (global network federation) ----------
   createTenant(name) {
     return tx(this.db, () => {
-      const source = this.createSource({ name: `${name} (Brokerage Edition)`, kind: 'federated' });
+      const source = this.createSource({ name: `${name} (AgentMatch Pro)`, kind: 'federated' });
       const apiKey = `amk_${randomBytes(24).toString('base64url')}`;
       this.db.prepare('INSERT INTO tenants (name, api_key_hash, source_id) VALUES (?,?,?)').run(name, sha256(apiKey), source.id);
-      // A brokerage that bought the sister platform is entitled for all its agents.
-      this.addSubscription({ scope: 'source', ref: source.id, plan: 'brokerage-edition' });
+      // Every agent on a Pro account gets the paid features.
+      this.addSubscription({ scope: 'source', ref: source.id, plan: 'agentmatch-pro' });
       return { name, apiKey, sourceId: source.id };
     });
   }
@@ -413,6 +453,8 @@ export class Store {
       rosterAgents: c('SELECT COUNT(*) n FROM agents WHERE in_roster=1'),
       listings: c('SELECT COUNT(*) n FROM listings'),
       activeListings: c(`SELECT COUNT(*) n FROM listings WHERE status IN ('Active','Coming Soon')`),
+      fsboListings: c(`SELECT COUNT(*) n FROM listings WHERE kind='fsbo' AND status IN ('Active','Coming Soon')`),
+      fsboMatches: c(`SELECT COUNT(*) n FROM matches m JOIN listings l ON l.id=m.listing_id WHERE m.active=1 AND l.kind='fsbo'`),
       searches: c('SELECT COUNT(*) n FROM searches WHERE active=1'),
       matches: c('SELECT COUNT(*) n FROM matches WHERE active=1'),
       matches24h: c(`SELECT COUNT(*) n FROM matches WHERE active=1 AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 day')`),

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Call Coach</title>
+  <meta name="description" content="Live objection coach for real estate prospecting calls.">
+  <meta name="theme-color" content="#0f1419">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Call Coach">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button id="btnListen" class="listen" aria-pressed="false">
+      <span class="dot" aria-hidden="true"></span><span class="label">Start call</span>
+    </button>
+    <span id="timer" class="timer" aria-label="Call timer">0:00</span>
+    <select id="callType" aria-label="Call type"></select>
+    <span class="spacer"></span>
+    <button id="btnPip" class="icon-btn" title="Pop out (always on top)" hidden>⧉</button>
+    <button id="btnLibrary" class="icon-btn" title="Library & import">📚</button>
+    <button id="btnSettings" class="icon-btn" title="Settings">⚙︎</button>
+  </header>
+
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <main id="coach" class="coach">
+    <section class="col col-main">
+      <article id="mainCard" class="card say-card idle" aria-live="polite">
+        <div class="card-head">
+          <span id="cardTag" class="tag">Listening for objections…</span>
+          <span id="cardCount" class="count"></span>
+        </div>
+        <h2 id="cardTitle" class="card-title">Start the call, put the phone on speaker, and I'll suggest what to say.</h2>
+        <p id="cardResponse" class="say"></p>
+        <p id="cardTip" class="tip" hidden></p>
+        <div class="card-actions">
+          <button id="btnPrevResp" class="ghost" title="Previous response (←)">◀ Prev</button>
+          <button id="btnNextResp" class="ghost" title="Next response (→)">Next ▶</button>
+          <button id="btnPin" class="ghost" title="Keep this card on screen (P)">📌 Pin</button>
+        </div>
+      </article>
+
+      <div id="alts" class="alts" aria-label="Other possible objections"></div>
+
+      <article id="aiCard" class="card ai-card" hidden>
+        <div class="card-head"><span class="tag ai">AI coach</span><span id="aiStatus" class="count"></span></div>
+        <p id="aiHeard" class="heard"></p>
+        <p id="aiSay" class="say ai-say"></p>
+        <p id="aiNext" class="tip"></p>
+      </article>
+
+      <div class="search">
+        <input id="searchInput" type="search" placeholder="Search objections (e.g. commission, Zillow, spouse)…" autocomplete="off">
+        <div id="searchResults" class="search-results"></div>
+      </div>
+    </section>
+
+    <section class="col col-side">
+      <article class="card script-card">
+        <div class="card-head">
+          <span class="tag">Script</span>
+          <span id="scriptPos" class="count"></span>
+        </div>
+        <h3 id="scriptTitle" class="script-title"></h3>
+        <p id="scriptStep" class="script-step"></p>
+        <div class="card-actions">
+          <button id="btnScriptPrev" class="ghost">◀ Back</button>
+          <button id="btnScriptNext" class="ghost">Next step ▶</button>
+        </div>
+      </article>
+
+      <article class="card transcript-card">
+        <div class="card-head">
+          <span class="tag">Live transcript</span>
+          <button id="btnClearTranscript" class="link">clear</button>
+        </div>
+        <div id="transcript" class="transcript" aria-live="off"></div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Library & import -->
+  <dialog id="libraryDlg" class="dlg">
+    <form method="dialog" class="dlg-head"><h2>Library</h2><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="dlg-body">
+      <div class="import-box">
+        <h3>Import your scripts & objections</h3>
+        <p class="muted">Pick files from this device: <b>.txt .md .docx .csv .json</b>. On your computer, run <code>tools/collect_scripts.py</code> to gather every script on the machine into one file, then import it here.</p>
+        <label class="file-btn">Choose files…<input id="fileInput" type="file" multiple accept=".txt,.md,.markdown,.docx,.csv,.tsv,.json,text/plain"></label>
+        <details>
+          <summary>Paste text instead</summary>
+          <textarea id="pasteText" rows="6" placeholder="Objection: I want to wait until spring&#10;Response: Spring is the busiest season, which is why…"></textarea>
+          <button id="btnPasteImport" type="button">Import pasted text</button>
+        </details>
+        <p id="importResult" class="muted"></p>
+      </div>
+      <div class="lib-tools">
+        <input id="libFilter" type="search" placeholder="Filter…">
+        <button id="btnExport" type="button" class="ghost">Export my library</button>
+        <button id="btnClearMine" type="button" class="ghost danger">Delete my imports</button>
+      </div>
+      <div id="libList" class="lib-list"></div>
+    </div>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="settingsDlg" class="dlg">
+    <form method="dialog" class="dlg-head"><h2>Settings</h2><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="dlg-body settings">
+      <label>Text size
+        <input id="setFont" type="range" min="0.85" max="1.6" step="0.05">
+      </label>
+      <label>Speech language
+        <select id="setLang">
+          <option value="en-US">English (US)</option>
+          <option value="en-GB">English (UK)</option>
+          <option value="en-CA">English (Canada)</option>
+          <option value="es-US">Spanish (US)</option>
+        </select>
+      </label>
+      <label>Match sensitivity
+        <select id="setSensitivity">
+          <option value="6">Low — fewer, surer matches</option>
+          <option value="4">Normal</option>
+          <option value="3">High — show more suggestions</option>
+        </select>
+      </label>
+      <label class="check"><input id="setWakeLock" type="checkbox"> Keep screen awake during calls</label>
+      <label class="check"><input id="setTheme" type="checkbox"> Light theme</label>
+
+      <fieldset>
+        <legend>AI coach (optional)</legend>
+        <p class="muted">Sends the live transcript to Claude for a tailored "say this next" line, using your library. Needs an Anthropic API key (console.anthropic.com). The key stays on this device.</p>
+        <label class="check"><input id="setAI" type="checkbox"> Turn on AI suggestions</label>
+        <label>API key <input id="setKey" type="password" autocomplete="off" placeholder="sk-ant-…"></label>
+        <label>Model <select id="setModel"></select></label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Your info (fills [Your Name] / [Brokerage])</legend>
+        <label>Your name <input id="setName" type="text" autocomplete="name"></label>
+        <label>Brokerage <input id="setBrokerage" type="text" autocomplete="organization"></label>
+        <label>Area / town <input id="setArea" type="text"></label>
+      </fieldset>
+      <p class="muted small">Recording & consent laws vary by state. Speech recognition is processed by your browser's speech service (Apple or Google). Honor Do-Not-Call requests and the National DNC Registry.</p>
+    </div>
+  </dialog>
+
+  <!-- End-of-call summary -->
+  <dialog id="summaryDlg" class="dlg">
+    <form method="dialog" class="dlg-head"><h2>Call summary</h2><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="dlg-body">
+      <div id="summaryBody"></div>
+      <button id="btnCopyNotes" type="button">Copy notes</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

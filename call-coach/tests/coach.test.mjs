@@ -113,7 +113,11 @@ test("parseJSON: collector documents and export round-trip", () => {
 });
 
 test("AI suggestion parsing (partial + complete)", () => {
-  assert.deepEqual(parseSuggestion("HEARD: commission\nSAY: Fair question"), { heard: "commission", say: "Fair question", next: "" });
+  assert.deepEqual(parseSuggestion("HEARD: commission\nSAY: Fair question"), { heard: "commission", say: "Fair question", next: "", tone: "", facts: "" });
+  const withNotes = parseSuggestion("HEARD: x\nSAY: y\nNEXT: z\nTONE: hesitant\nFACTS: timeline: next spring; family: son Jake");
+  assert.equal(withNotes.next, "z");
+  assert.equal(withNotes.tone, "hesitant");
+  assert.equal(withNotes.facts, "timeline: next spring; family: son Jake");
   const full = parseSuggestion("HEARD: wants to wait\nSAY: Totally fair. When?\nNEXT: get timeline");
   assert.equal(full.next, "get timeline");
   const sys = buildSystem(OBJECTIONS, SCRIPTS);

@@ -1,9 +1,9 @@
 // Offline cache so the coach still opens with spotty signal.
 // Live listening needs the browser's speech service; AI needs internet.
-const CACHE = "call-coach-v1";
+const CACHE = "call-coach-v2";
 const ASSETS = [
   "./", "index.html", "css/styles.css", "manifest.webmanifest", "icons/icon.svg",
-  "js/app.js", "js/library.js", "js/matcher.js", "js/importer.js", "js/speech.js", "js/ai.js", "js/vendor/anthropic-sdk.mjs",
+  "js/app.js", "js/library.js", "js/matcher.js", "js/importer.js", "js/speech.js", "js/ai.js", "js/profile.js", "js/vendor/anthropic-sdk.mjs",
 ];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));

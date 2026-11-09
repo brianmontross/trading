@@ -99,6 +99,31 @@ code { background: var(--panel-2); padding: 1px 5px; border-radius: 5px; }
 .say-card.flash { animation: flash .6s ease-out; }
 @keyframes flash { from { border-color: var(--warn); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 35%, transparent); } }
 .say-card.idle .card-actions { display: none; }
+.bridge { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 14%, transparent); border-left: 4px solid var(--accent); font-size: 1.12em; font-weight: 500; }
+.bridge::before { content: "💬 Tie it to their why: "; display: block; font-size: .72em; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--accent); margin-bottom: 2px; }
+.close-btn { white-space: nowrap; font-weight: 700; border-color: var(--accent); color: var(--accent); background: transparent; }
+
+/* seller notes */
+.notes-card .contact { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 10px; }
+.notes-card .contact #cAddr { grid-column: 1 / -1; }
+.notes-card input, .notes-card select { min-height: 38px; padding: 6px 8px; font-size: .92em; min-width: 0; }
+.tone-chip { font-size: .85em; padding: 3px 8px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); }
+.meter { display: flex; align-items: center; gap: 8px; font-size: .85em; color: var(--muted); margin-bottom: 8px; }
+.meter .bar { flex: 1; height: 8px; border-radius: 99px; background: var(--panel-2); overflow: hidden; }
+.meter .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--muted), var(--warn), var(--accent)); transition: width .4s; }
+.meter b { color: var(--text); font-variant-numeric: tabular-nums; }
+.notes-list { display: flex; flex-direction: column; gap: 6px; }
+.notes-group { display: flex; flex-wrap: wrap; gap: 5px; align-items: baseline; }
+.notes-group > b { font-size: .72em; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); width: 100%; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 9px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); font-size: .9em; }
+.chip.motivation { border-color: var(--accent); }
+.chip.new { animation: flash .8s ease-out; }
+.chip .ai { font-size: .7em; color: var(--ai); }
+.chip button { min-height: 0; padding: 0 6px; border: none; background: none; color: var(--muted); font-size: .9em; }
+.note-add { display: flex; gap: 6px; margin-top: 10px; }
+.note-add input { flex: 1; }
+.note-add button { min-height: 38px; padding: 4px 12px; }
+.notes-pre { white-space: pre-wrap; background: var(--panel-2); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: .92em; margin: 0; }
 .say-card.idle .card-title { color: var(--muted); font-weight: 500; font-size: 1.1em; }
 .card-title { margin: 2px 0 8px; font-size: 1.2em; line-height: 1.25; }
 .say { margin: 0; font-size: 1.6em; line-height: 1.32; font-weight: 600; }
@@ -153,5 +178,6 @@ fieldset { border: 1px solid var(--border); border-radius: 12px; display: flex; 
 
 /* compact layout used inside the always-on-top pop-out window */
 body.pip .col-side, body.pip .search { display: none; }
+@media (max-width: 600px) { .close-btn { padding: 8px 10px; } }
 body.pip .coach { padding: 8px; grid-template-columns: 1fr; }
 body.pip .say { font-size: 1.3em; }

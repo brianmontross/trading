@@ -23,8 +23,20 @@ Call Coach runs next to your batch dialer on an iPad, iPhone or computer. It lis
 - **Imports your material.** Pick .txt, .md, .docx, .csv or .json files on the device, or paste text. On your computer, `tools/collect_scripts.py` scans your folders and gathers every script and objection file into one file you import.
 - **Optional AI coach (Claude).** It reads the live transcript and suggests what to say next, based on your library. You need your own Anthropic API key.
 - **Stays on top.** You can add it to your home screen as a full-screen app, use it in iPad Split View or Slide Over next to the dialer, or use the ⧉ pop-out on a desktop. The pop-out is an always-on-top mini window in Chrome and Edge.
-- **Call summary** when the call ends: the objections that came up plus the full transcript, ready to copy into your CRM.
-- Keyboard shortcuts: `Space` starts or ends a call, `← →` cycle responses, `↑ ↓` move through the script, `P` pins the card, `/` opens search.
+- **Seller notes, filled in automatically.** As the homeowner talks, the notes panel records:
+  - **Why they'd sell:** relocation, downsizing, retirement, divorce, inheritance, money pressure, closer to family, tired landlord, and more.
+  - **Timeline**, **where they're moving**, and **wants and needs** for the next home.
+  - **Family members** with names and ages, and **pets**.
+  - **Money:** what they owe and what they want.
+  - **Property** details, **personal** details, and **concerns**.
+  - **Tone** and a **motivation score** from 0 to 10.
+  - Tap ✕ to remove anything wrong, or add your own notes. Hold a finger on a note to see the exact words it came from.
+- **Responses tied to their reason.** Under every objection response, a "Tie it to their why" line connects back to what they told you, for example: *"Linda, you told me you want to be closer to your grandkids in Raleigh next spring…"*. When they're going through something hard (death, divorce, health, money trouble), the wording turns gentle and drops the timeline pressure.
+- **🎯 Close button** builds an appointment close from their reason, timeline and wants, and invites their spouse by name.
+- **🗂 Past calls:** every call's notes and transcript are saved on the device. Tap **Use for callback** to load a homeowner's notes before you call them back, so the coach remembers them.
+- **Call summary** when the call ends: the seller notes, the objections that came up and the full transcript, ready to copy into your CRM.
+- **About tone:** it is judged from the *words* people use (hesitant, frustrated, urgent, emotional, open, skeptical), not from the sound of their voice. The phone's built-in speech recognition only provides text. With the AI coach on, Claude also reads tone and picks up details the built-in rules miss; those show up marked "AI".
+- Keyboard shortcuts: `C` shows the close, `Space` starts or ends a call, `← →` cycle responses, `↑ ↓` move through the script, `P` pins the card, `/` opens search.
 
 ## How to set it up with your dialer
 
@@ -94,6 +106,7 @@ After each thing said on the call, the coach sends the last part of the transcri
 ## Compliance — please read
 
 - **Call-recording and consent laws vary by state.** In two-party-consent states, tell the homeowner if anything is being transcribed. Speech recognition is processed by Apple's or Google's speech service.
+- **Personal details** (family, money, health) are stored only in this browser on this device. With the AI coach on, they are also sent to Anthropic to tailor suggestions. Use a passcode on your iPad and delete old calls in 🗂 when you no longer need them.
 - **Honor Do-Not-Call.** When a homeowner says "take me off your list", the app shows a reminder to mark them DNC. Scrub your lists against the National DNC Registry and your state's list.
 - The built-in responses are written from scratch for this app and are general sales guidance, not legal or tax advice. Edit the `[Your Name]`, `[Brokerage]` and `[Area]` placeholders in Settings.
 

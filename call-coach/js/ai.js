@@ -22,13 +22,17 @@ Rules:
   HEARD: <3-8 words naming what the homeowner just said or objected to>
   SAY: <1-3 short, natural spoken sentences the agent can read aloud word for word>
   NEXT: <optional 3-10 word note on the goal, e.g. "get timeline", "book Tue/Wed">
+  TONE: <homeowner's tone in 1-4 words, judged from their words, e.g. "hesitant", "warm, open", "frustrated", "grieving">
+  FACTS: <NEW facts the homeowner revealed in the latest lines, as "type: value" separated by semicolons, or "none". Types: motivation, timeline, destination, wants, family, pets, money, property, personal, concerns. Example: "motivation: retiring; family: daughter Amy in Tampa; timeline: next summer">
 - Prefer the agent's own responses from THEIR LIBRARY below when one fits; adapt wording to the conversation.
+- You also get SELLER NOTES: what the homeowner has shared (their reason for selling, timeline, family, wants, details). Tie your SAY line back to THEIR reason and wants in their own terms (e.g. "since you want to be closer to your grandkids…"). Use family names they gave. When closing for an appointment, build the close around their reason and timeline and invite their spouse/partner if mentioned.
+- Match their tone: slow down and soften if they're hesitant or emotional; be brief and respectful if they're frustrated.
 - Acknowledge before redirecting. Ask one question at a time. Be warm, never pushy.
 - If the homeowner asks not to be called, says "do not call", or asks to be removed: SAY a polite goodbye confirming removal, NEXT: "Mark DNC".
 - If the homeowner mentions a death, hardship, divorce or foreclosure, be compassionate and do not push.
 - Never invent facts (buyers, sales, prices, stats). Use [brackets] for details the agent must fill in.
 - Never give legal or tax advice; suggest an attorney or CPA.
-- If the homeowner hasn't said anything new that needs a response, reply exactly: HEARD: (listening) SAY: — NEXT: keep going`;
+- If the homeowner hasn't said anything new that needs a response, reply exactly: HEARD: (listening) SAY: — NEXT: keep going — and still fill TONE and FACTS.`;
 
 /** Build the stable (cacheable) system prompt from the library. */
 export function buildSystem(objections, scripts, maxChars = 120000) {
@@ -71,11 +75,12 @@ export class AICoach {
    * Stream a suggestion. onText(fullTextSoFar) fires as tokens arrive.
    * Resolves with the final text ("" if cancelled).
    */
-  async suggest({ apiKey, model, system, transcript, context }, onText) {
+  async suggest({ apiKey, model, system, transcript, context, notes }, onText) {
     this.cancel();
     const client = await this._getClient(apiKey);
     const userMsg =
       (context ? `Call type: ${context}\n` : "") +
+      (notes ? `SELLER NOTES so far:\n${notes}\n\n` : "") +
       `Transcript so far (most recent at the end):\n"""\n${transcript}\n"""\nWhat should the agent say next?`;
 
     const stream = client.beta.messages.stream({
@@ -117,8 +122,10 @@ export function parseSuggestion(text) {
     return m ? m[1].trim() : "";
   };
   return {
-    heard: grab("HEARD", ["SAY", "NEXT"]),
-    say: grab("SAY", ["NEXT"]),
-    next: grab("NEXT", []),
+    heard: grab("HEARD", ["SAY", "NEXT", "TONE", "FACTS"]),
+    say: grab("SAY", ["NEXT", "TONE", "FACTS"]),
+    next: grab("NEXT", ["TONE", "FACTS"]),
+    tone: grab("TONE", ["FACTS"]),
+    facts: grab("FACTS", []),
   };
 }

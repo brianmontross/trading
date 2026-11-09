@@ -23,7 +23,9 @@
     <span id="timer" class="timer" aria-label="Call timer">0:00</span>
     <select id="callType" aria-label="Call type"></select>
     <span class="spacer"></span>
+    <button id="btnClose" class="close-btn" title="Personalized close (C)">🎯 Close</button>
     <button id="btnPip" class="icon-btn" title="Pop out (always on top)" hidden>⧉</button>
+    <button id="btnHistory" class="icon-btn" title="Past calls & notes">🗂</button>
     <button id="btnLibrary" class="icon-btn" title="Library & import">📚</button>
     <button id="btnSettings" class="icon-btn" title="Settings">⚙︎</button>
   </header>
@@ -39,6 +41,7 @@
         </div>
         <h2 id="cardTitle" class="card-title">Start the call, put the phone on speaker, and I'll suggest what to say.</h2>
         <p id="cardResponse" class="say"></p>
+        <p id="cardBridge" class="bridge" hidden></p>
         <p id="cardTip" class="tip" hidden></p>
         <div class="card-actions">
           <button id="btnPrevResp" class="ghost" title="Previous response (←)">◀ Prev</button>
@@ -63,6 +66,27 @@
     </section>
 
     <section class="col col-side">
+      <article class="card notes-card">
+        <div class="card-head">
+          <span class="tag">Seller notes</span>
+          <span><span id="toneChip" class="tone-chip" hidden></span> <button id="btnNewLead" class="link" title="Start fresh notes for a new homeowner">new lead</button></span>
+        </div>
+        <div class="contact">
+          <input id="cName" placeholder="Homeowner name" autocomplete="off">
+          <input id="cPhone" placeholder="Phone" inputmode="tel" autocomplete="off">
+          <input id="cAddr" placeholder="Property address" autocomplete="off">
+        </div>
+        <div class="meter" title="How motivated they sound, from their reasons, timeline and tone">
+          <span>Motivation</span><div class="bar"><i id="motBar"></i></div><b id="motScore">0/10</b>
+        </div>
+        <div id="notesList" class="notes-list"></div>
+        <form id="noteForm" class="note-add">
+          <select id="noteType" aria-label="Note type"></select>
+          <input id="noteInput" placeholder="Add a note…" autocomplete="off">
+          <button type="submit">Add</button>
+        </form>
+      </article>
+
       <article class="card script-card">
         <div class="card-head">
           <span class="tag">Script</span>
@@ -153,11 +177,22 @@
     </div>
   </dialog>
 
+  <!-- Past calls -->
+  <dialog id="historyDlg" class="dlg">
+    <form method="dialog" class="dlg-head"><h2>Past calls</h2><button class="icon-btn" aria-label="Close">✕</button></form>
+    <div class="dlg-body">
+      <input id="historyFilter" type="search" placeholder="Search name, phone, address, notes…">
+      <div id="historyList" class="lib-list"></div>
+      <p class="muted small">Saved only on this device. "Use for callback" loads their notes so the coach remembers them on the next call.</p>
+    </div>
+  </dialog>
+
   <!-- End-of-call summary -->
   <dialog id="summaryDlg" class="dlg">
     <form method="dialog" class="dlg-head"><h2>Call summary</h2><button class="icon-btn" aria-label="Close">✕</button></form>
     <div class="dlg-body">
       <div id="summaryBody"></div>
+      <pre id="summaryNotes" class="notes-pre"></pre>
       <button id="btnCopyNotes" type="button">Copy notes</button>
     </div>
   </dialog>

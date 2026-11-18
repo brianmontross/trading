@@ -1,3 +1,8 @@
+# trading
+
+- [`call-coach/`](call-coach/) — live objection coach for real estate prospecting calls (runs alongside your batch dialer on iPad/iPhone/desktop).
+- **AgentMatch** (`src/`, `scripts/`, `test/`, documented below) — free MLS network that emails buyer agents about matching homes, plus AgentMatch Pro for full match emails, home values and for-sale-by-owner matches.
+
 # AgentMatch
 
 Two connected platforms that match real estate buyers to homes and email agents the moment a match is found.

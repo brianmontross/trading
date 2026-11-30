@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>{{TITLE}}</title>
+  <meta name="description" content="{{DESC}}">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{{TITLE}}">
+  <meta property="og:description" content="{{DESC}}">
+  <meta property="og:image" content="{{IMAGE}}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:url" content="{{URL}}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{TITLE}}">
+  <meta name="twitter:description" content="{{DESC}}">
+  <meta name="twitter:image" content="{{IMAGE}}">
+  <meta name="theme-color" content="#14213d">
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/tour.css">
+</head>
+<body data-slug="{{SLUG}}">
+  <!-- 1. Front door -->
+  <section id="door" class="screen door">
+    <div class="door-bg" id="door-bg"></div>
+    <div class="door-content">
+      <div class="door-card">
+        <div class="eyebrow">Virtual open house</div>
+        <h1 id="door-address">Loading…</h1>
+        <div class="door-facts" id="door-facts"></div>
+        <p class="door-headline" id="door-headline"></p>
+        <button class="btn gold big enter" id="enter" disabled>🚪 Enter here</button>
+        <div class="door-agent" id="door-agent"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Sign-in sheet -->
+  <div id="signin" class="overlay" hidden>
+    <form class="sheet" id="signin-form" novalidate>
+      <div class="eyebrow">Welcome — please sign in</div>
+      <h2>Open house sign-in</h2>
+      <p class="muted" id="signin-sub">Just like the sheet at the front door.</p>
+      <div class="row">
+        <div class="field"><label for="r-first">First name</label><input id="r-first" type="text" autocomplete="given-name" required></div>
+        <div class="field"><label for="r-last">Last name</label><input id="r-last" type="text" autocomplete="family-name" required></div>
+      </div>
+      <div class="field"><label for="r-email">Email</label><input id="r-email" type="email" autocomplete="email" inputmode="email" required></div>
+      <div class="field"><label for="r-phone">Phone</label><input id="r-phone" type="tel" autocomplete="tel" inputmode="tel" required></div>
+      <fieldset class="field yn">
+        <legend>Are you working with a real estate agent?</legend>
+        <label class="check"><input type="radio" name="hasAgent" value="no" checked> No</label>
+        <label class="check"><input type="radio" name="hasAgent" value="yes"> Yes</label>
+      </fieldset>
+      <div id="r-agent" class="sub-section" hidden>
+        <div class="field"><label for="r-aname">Agent's name</label><input id="r-aname" type="text"></div>
+        <div class="row">
+          <div class="field"><label for="r-acompany">Company</label><input id="r-acompany" type="text"></div>
+          <div class="field"><label for="r-aphone">Agent's phone</label><input id="r-aphone" type="tel" inputmode="tel"></div>
+        </div>
+      </div>
+      <p class="error" id="r-err" role="alert" hidden></p>
+      <button class="btn gold big" style="width:100%" id="r-submit">Sign in &amp; come on in</button>
+      <p class="fine">Your info goes only to the listing agent so they can follow up with you.</p>
+    </form>
+  </div>
+
+  <!-- 3. Stage: intro, tour and closing videos -->
+  <section id="stage" class="screen stage" hidden>
+    <video id="stage-video" playsinline preload="auto"></video>
+    <audio id="voice" preload="auto"></audio>
+    <div class="room-chip" id="room-chip" hidden></div>
+    <div class="name-caption" id="name-caption" hidden></div>
+    <div class="details-card" id="details" hidden></div>
+    <div class="cc" id="cc" hidden></div>
+    <div class="contact-card" id="contact-card" hidden></div>
+    <div class="fallback-card" id="fallback" hidden></div>
+    <button class="tap-to-play" id="tap-play" hidden>▶ Tap to continue</button>
+    <div class="controls" id="controls" hidden>
+      <button class="ctl" id="c-play" aria-label="Pause">❚❚</button>
+      <div class="chapters" id="chapters"></div>
+      <button class="ctl" id="c-cc" aria-label="Captions" title="Captions">CC</button>
+      <button class="ctl" id="c-skip" aria-label="Next room" title="Next room">⏭</button>
+    </div>
+    <button class="skip-link" id="skip-intro" hidden>Skip ›</button>
+  </section>
+
+  <!-- 4. Final screen -->
+  <section id="final" class="screen final" hidden>
+    <div class="final-card">
+      <img id="final-photo" alt="" hidden>
+      <h2 id="final-title">Thanks for coming!</h2>
+      <p class="muted" id="final-sub"></p>
+      <div class="final-actions">
+        <a class="btn big" id="f-call">📞 Call</a>
+        <a class="btn big" id="f-text">💬 Text</a>
+        <a class="btn big ghost" id="f-email">✉️ Email</a>
+      </div>
+      <button class="btn gold big" id="f-offer" style="width:100%;margin-top:12px">Make an offer</button>
+      <div style="display:flex;gap:8px;justify-content:center;margin-top:16px;flex-wrap:wrap">
+        <button class="btn ghost small" id="f-replay">↺ Watch the tour again</button>
+        <button class="btn ghost small" id="f-share">Share this open house</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- persistent bottom bar -->
+  <nav class="bottom-bar" id="bottom-bar" hidden>
+    <a class="bb" id="bb-call">📞<span>Call</span></a>
+    <a class="bb" id="bb-text">💬<span>Text</span></a>
+    <a class="bb" id="bb-email">✉️<span>Email</span></a>
+    <button class="bb offer" id="bb-offer">Make an offer</button>
+  </nav>
+
+  <!-- 5. Offer form -->
+  <div id="offer" class="overlay" hidden>
+    <form class="sheet wide" id="offer-form" novalidate>
+      <button type="button" class="close" id="o-close" aria-label="Close">✕</button>
+      <div class="eyebrow">Submit an offer</div>
+      <h2 id="o-title">Make an offer</h2>
+      <p class="muted">Your offer goes straight to the listing agent. Nothing here is binding until a contract is signed by both sides.</p>
+
+      <h3>Buyer information</h3>
+      <div class="field">
+        <label>Name(s) on the pre-approval <span class="hint">(exactly as written)</span></label>
+        <div id="o-buyers"></div>
+        <button type="button" class="btn ghost small" id="o-add-buyer">＋ Add another buyer</button>
+      </div>
+      <div class="field"><label for="o-address">Your current address</label><input id="o-address" type="text" autocomplete="street-address" required></div>
+      <div class="row">
+        <div class="field"><label for="o-email">Email</label><input id="o-email" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="o-phone">Phone</label><input id="o-phone" type="tel" autocomplete="tel" required></div>
+      </div>
+
+      <h3>Pre-approval</h3>
+      <div class="row">
+        <div class="field"><label for="o-financing">Financing</label>
+          <select id="o-financing"><option>Conventional</option><option>FHA</option><option>VA</option><option>USDA</option><option>Jumbo</option><option>Cash</option><option>Other</option></select></div>
+        <div class="field"><label for="o-lender">Lender</label><input id="o-lender" type="text"></div>
+        <div class="field"><label for="o-preamt">Pre-approved amount</label><input id="o-preamt" type="text" inputmode="decimal" placeholder="$"></div>
+      </div>
+
+      <h3>Your offer</h3>
+      <div class="row">
+        <div class="field"><label for="o-price">Offer price</label><input id="o-price" type="text" inputmode="decimal" placeholder="$" required></div>
+        <div class="field"><label for="o-closing">Preferred closing date <span class="hint">(optional)</span></label><input id="o-closing" type="date"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="o-down">Total down payment</label><input id="o-down" type="text" inputmode="decimal" placeholder="$" required><span class="hint" id="o-down-pct"></span></div>
+        <div class="field"><label for="o-deposit">Deposit on contract</label><input id="o-deposit" type="text" inputmode="decimal" placeholder="$" required></div>
+        <div class="field"><label for="o-atclose">Balance at closing</label><input id="o-atclose" type="text" inputmode="decimal" placeholder="$" readonly></div>
+      </div>
+
+      <h3>Contingencies</h3>
+      <label class="check"><input type="checkbox" id="o-c-insp"> Inspection</label>
+      <label class="check"><input type="checkbox" id="o-c-appr"> Appraisal</label>
+      <label class="check"><input type="checkbox" id="o-c-sell"> Seller concession <span class="hint">(max 3.5%)</span></label>
+      <div class="field sub-section" id="o-c-sell-box" hidden>
+        <label for="o-c-pct">Seller concession % <span class="hint">(max 3.5%)</span></label>
+        <input id="o-c-pct" type="number" min="0" max="3.5" step="0.25" inputmode="decimal" style="max-width:160px"> <span class="hint" id="o-c-amt"></span>
+      </div>
+
+      <h3>Your agent</h3>
+      <label class="check"><input type="checkbox" id="o-has-agent"> I'm working with a real estate agent</label>
+      <div class="sub-section" id="o-agent" hidden>
+        <div class="row">
+          <div class="field"><label for="o-aname">Agent name</label><input id="o-aname" type="text"></div>
+          <div class="field"><label for="o-acompany">Company</label><input id="o-acompany" type="text"></div>
+        </div>
+        <div class="row">
+          <div class="field"><label for="o-aemail">Agent email</label><input id="o-aemail" type="email"></div>
+          <div class="field"><label for="o-aphone">Agent phone</label><input id="o-aphone" type="tel"></div>
+        </div>
+      </div>
+
+      <h3>Anything else?</h3>
+      <div class="field"><label for="o-notes">Anything else you'd like the agent to know</label><textarea id="o-notes" rows="4" placeholder="Flexible on closing date, escalation, personal note to the sellers…"></textarea></div>
+
+      <h3>Documents</h3>
+      <div class="field">
+        <label for="o-f-pre">Pre-approval letter</label>
+        <input id="o-f-pre" type="file" accept=".pdf,image/*,.doc,.docx" multiple>
+      </div>
+      <div class="field">
+        <label for="o-f-funds">Proof of funds <span class="hint">(12 months' worth of bank statements, showing the deposit)</span></label>
+        <input id="o-f-funds" type="file" accept=".pdf,image/*,.csv,.xls,.xlsx,.doc,.docx" multiple>
+      </div>
+      <div id="o-progress" hidden><div class="progress"><div></div></div><span class="hint" id="o-ptext"></span></div>
+
+      <p class="error" id="o-err" role="alert" hidden></p>
+      <button class="btn gold big" style="width:100%" id="o-submit">Submit my offer</button>
+      <p class="fine">Documents are sent securely and only the listing agent can open them.</p>
+    </form>
+  </div>
+
+  <div id="offer-done" class="overlay" hidden>
+    <div class="sheet" style="text-align:center">
+      <div style="font-size:54px">🎉</div>
+      <h2>Your offer was sent!</h2>
+      <p id="od-text" class="muted"></p>
+      <button class="btn" id="od-close">Back to the open house</button>
+    </div>
+  </div>
+
+  <script type="module" src="/js/tour.js"></script>
+</body>
+</html>

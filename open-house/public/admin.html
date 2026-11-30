@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Online Open House · Agent Dashboard</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/base.css">
+  <link rel="stylesheet" href="/css/admin.css">
+</head>
+<body>
+  <header class="topbar" id="topbar" hidden>
+    <a class="brand" href="#/listings"><img src="/img/icon.svg" alt="" width="28" height="28"> Online Open House</a>
+    <nav id="nav">
+      <a href="#/listings" data-nav="listings">Listings</a>
+      <a href="#/leads" data-nav="leads">Visitors</a>
+      <a href="#/offers" data-nav="offers">Offers</a>
+      <a href="#/profile" data-nav="profile">My profile &amp; videos</a>
+      <a href="#/team" data-nav="team" id="nav-team" hidden>Team</a>
+    </nav>
+    <button class="btn ghost small" id="logout">Sign out</button>
+  </header>
+
+  <main id="app" class="wrap" aria-live="polite"></main>
+
+  <script type="module" src="/js/admin.js"></script>
+</body>
+</html>

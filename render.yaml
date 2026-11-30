@@ -1,0 +1,23 @@
+# One-click deploy on Render (render.com): New → Blueprint → pick this repo.
+services:
+  - type: web
+    name: online-open-house
+    runtime: node
+    rootDir: open-house
+    buildCommand: npm ci --omit=dev
+    startCommand: node server.js
+    healthCheckPath: /healthz
+    plan: starter            # a persistent disk needs a paid plan
+    disk:
+      name: open-house-data
+      mountPath: /data
+      sizeGB: 20             # videos add up; raise as needed
+    envVars:
+      - key: DATA_DIR
+        value: /data
+      - key: ANTHROPIC_API_KEY
+        sync: false          # paste your key in the Render dashboard
+      - key: SIGNUP_CODE
+        sync: false          # optional: lets other agents create accounts
+      - key: PUBLIC_URL
+        sync: false          # e.g. https://openhouse.yourdomain.com

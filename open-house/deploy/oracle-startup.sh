@@ -15,6 +15,8 @@ ANTHROPIC_API_KEY=""   # optional – leave "" for no AI charges
 # ---------------------------------------------------------------------------
 REPO="brianmontross/trading"
 exec > /var/log/openhouse-setup.log 2>&1
+# Wait for internet (lets you attach a public IP after the server is created)
+until curl -fsS -m 10 https://api.ipify.org >/dev/null; do sleep 15; done
 set -eux
 
 # Extra memory headroom for the small free server

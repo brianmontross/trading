@@ -1,0 +1,85 @@
+#!/bin/bash
+# Online Open House – one-paste setup for a free Oracle Cloud server.
+#
+# Paste this whole file into: Create instance → Show advanced options →
+# Management → "Paste cloud-init script". The server sets itself up on first
+# boot (about 10 minutes). Your site will be at:
+#     https://<your-public-ip-with-dashes>.sslip.io/admin
+# e.g. public IP 129.153.10.20  →  https://129-153-10-20.sslip.io/admin
+#
+# Fill in the two lines below before pasting.
+
+GITHUB_TOKEN=""        # needed while the GitHub repo is private (read-only token); leave "" if the repo is public
+ANTHROPIC_API_KEY=""   # optional – leave "" for no AI charges
+
+# ---------------------------------------------------------------------------
+REPO="brianmontross/trading"
+exec > /var/log/openhouse-setup.log 2>&1
+set -eux
+
+# Extra memory headroom for the small free server
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y git curl
+command -v docker || curl -fsSL https://get.docker.com | sh
+
+# Oracle's Ubuntu images block web traffic in the server firewall – open 80/443
+iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+netfilter-persistent save || true
+
+# Free web address that points at this server: 1.2.3.4 → 1-2-3-4.sslip.io
+IP="$(curl -fsS https://api.ipify.org || curl -fsS https://ifconfig.me)"
+HOST="$(echo "$IP" | tr . -).sslip.io"
+
+mkdir -p /opt && cd /opt
+if [ ! -d trading ]; then
+  if [ -n "$GITHUB_TOKEN" ]; then
+    git clone --depth 1 "https://x-access-token:${GITHUB_TOKEN}@github.com/${REPO}.git" trading
+  else
+    git clone --depth 1 "https://github.com/${REPO}.git" trading
+  fi
+fi
+cd trading/open-house
+
+cat > .env <<EOF
+PUBLIC_URL=https://${HOST}
+ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+SIGNUP_CODE=
+EOF
+
+cat > Caddyfile <<EOF
+${HOST} {
+  reverse_proxy app:3000
+}
+EOF
+
+cat > docker-compose.yml <<'EOF'
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATA_DIR=/data
+    volumes:
+      - ./data:/data
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+volumes:
+  caddy_data:
+EOF
+
+docker compose up -d --build
+echo "https://${HOST}/admin" > /opt/openhouse-url.txt
+echo "DONE – open https://${HOST}/admin"

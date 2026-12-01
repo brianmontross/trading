@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sell Your Home</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar"><div class="brand"><span class="logo">◆</span> AgentMatch · Selling your home yourself?</div></header>
+  <main style="max-width:820px">
+    <h1>Get your home in front of buyers' agents</h1>
+    <p class="sub">Tell us about your home. Real estate agents whose buyers are looking for a home like yours get your contact details by email, so they can bring their buyers to you. You'll also see an estimated value for your home. It's free.</p>
+    <div class="panel">
+      <form class="grid" id="f">
+        <label>Your name<input name="sellerName" required autocomplete="name"></label>
+        <label>Email<input name="sellerEmail" type="email" required autocomplete="email"></label>
+        <label>Phone<input name="sellerPhone" autocomplete="tel"></label>
+        <label class="full">Street address<input name="address" required autocomplete="street-address"></label>
+        <label>City<input name="city" required></label>
+        <label>State / region<input name="state"></label>
+        <label>Postal code<input name="postalCode" autocomplete="postal-code"></label>
+        <label>Country<select name="country" required>
+          <option value="US">United States</option><option value="CA">Canada</option><option value="GB">United Kingdom</option>
+          <option value="ES">Spain</option><option value="AU">Australia</option><option value="IE">Ireland</option>
+          <option value="FR">France</option><option value="DE">Germany</option><option value="IT">Italy</option><option value="PT">Portugal</option>
+        </select></label>
+        <label>Asking price<input name="price" type="number" min="1" required></label>
+        <label>Currency<select name="currency"><option>USD</option><option>CAD</option><option>GBP</option><option>EUR</option><option>AUD</option></select></label>
+        <label>Bedrooms<input name="beds" type="number" min="0"></label>
+        <label>Bathrooms<input name="baths" type="number" min="0" step="0.5"></label>
+        <label>Living area<input name="area" type="number" min="0"></label>
+        <label>Area unit<select name="areaUnit"><option value="sqft">sq ft</option><option value="sqm">m²</option></select></label>
+        <label>Home type<select name="propertySubType">
+          <option>Single Family Residence</option><option>Condominium</option><option>Townhouse</option>
+          <option>Apartment</option><option>Flat</option><option>Villa</option><option>Detached</option><option>Terraced</option>
+        </select></label>
+        <label>Year built<input name="yearBuilt" type="number" min="1600" max="2100"></label>
+        <label class="full">Features (pool, garage, waterfront, fireplace, view, basement, cooling)<input name="features" placeholder="pool, garage"></label>
+        <label style="position:absolute;left:-10000px" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
+        <label class="full" style="flex-direction:row;align-items:flex-start;gap:8px;color:var(--ink)">
+          <input type="checkbox" name="consent" required style="margin-top:3px">
+          I'm the owner (or authorized to sell) and I agree that AgentMatch may share my name, email, phone number and home details with real estate agents whose buyers match my home, so they can contact me.
+        </label>
+        <div class="full"><button class="btn" type="submit">Submit my home</button></div>
+      </form>
+    </div>
+    <div id="result"></div>
+  </main>
+  <script type="module">
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const money = (v, c) => new Intl.NumberFormat('en-US', { style: 'currency', currency: c, maximumFractionDigits: 0 }).format(v);
+    const form = document.getElementById('f');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button');
+      btn.disabled = true;
+      const body = {};
+      for (const [k, v] of new FormData(form)) if (v !== '') body[k] = v;
+      body.consent = form.consent.checked;
+      const out = document.getElementById('result');
+      try {
+        const res = await fetch('/api/fsbo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+        const r = await res.json();
+        if (!res.ok) throw new Error(r.error || 'Something went wrong');
+        const v = r.valuation;
+        out.innerHTML = `<div class="panel"><h2>Thanks, your home is in.</h2>
+          <p>${r.matchedBuyers ? `It already matches <b>${r.matchedBuyers}</b> buyer search${r.matchedBuyers === 1 ? '' : 'es'}. Their agents can now contact you.` : "No buyer searches match yet. We'll keep checking as agents add new buyers."}</p>
+          ${v ? `<p>Estimated value: <b>${money(v.estimate, v.currency)}</b> (${money(v.low, v.currency)} – ${money(v.high, v.currency)}, ${esc(v.confidence)} confidence, based on ${v.comps} comparable homes nearby).</p>` : '<p class="muted">Not enough comparable homes nearby for a value estimate yet.</p>'}
+          <p class="muted">The estimate is automated and is not an appraisal.</p></div>`;
+        form.reset();
+      } catch (err) {
+        out.innerHTML = `<div class="panel err">${esc(err.message)}</div>`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

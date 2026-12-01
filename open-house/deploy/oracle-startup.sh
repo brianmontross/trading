@@ -1,22 +1,25 @@
 #!/bin/bash
-# Online Open House – one-paste setup for a free Oracle Cloud server.
+# Online Open House – setup for a free Oracle Cloud server (Ubuntu 22.04).
 #
-# Paste this whole file into: Create instance → Show advanced options →
-# Management → "Paste cloud-init script". The server sets itself up on first
-# boot (about 10 minutes). Your site will be at:
-#     https://<your-public-ip-with-dashes>.sslip.io/admin
-# e.g. public IP 129.153.10.20  →  https://129-153-10-20.sslip.io/admin
+# Easiest: paste the short starter from open-house/deploy/README.md into
+# Create instance → Management → "Paste cloud-init script". It downloads and
+# runs this file. You can also paste this whole file instead.
 #
-# Fill in the two lines below before pasting.
+# Your site will be at https://<public-ip-with-dashes>.sslip.io/admin
+# Progress and errors show in Oracle: instance → Actions → Console history.
 
-GITHUB_TOKEN=""        # needed while the GitHub repo is private (read-only token); leave "" if the repo is public
-ANTHROPIC_API_KEY=""   # optional – leave "" for no AI charges
+GITHUB_TOKEN="${GITHUB_TOKEN:-}"            # read-only token while the repo is private
+ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"  # optional – leave empty for no AI charges
 
 # ---------------------------------------------------------------------------
 REPO="brianmontross/trading"
-exec > /var/log/openhouse-setup.log 2>&1
+# Log to a file and to the serial console (visible in Oracle "Console history")
+exec > >(tee -a /var/log/openhouse-setup.log > /dev/console) 2>&1
+trap 'echo "OPENHOUSE SETUP FAILED at line $LINENO"' ERR
+echo "OPENHOUSE: waiting for internet..."
 # Wait for internet (lets you attach a public IP after the server is created)
 until curl -fsS -m 10 https://api.ipify.org >/dev/null; do sleep 15; done
+echo "OPENHOUSE: internet OK, starting setup"
 set -eux
 
 # Extra memory headroom for the small free server
@@ -84,4 +87,4 @@ EOF
 
 docker compose up -d --build
 echo "https://${HOST}/admin" > /opt/openhouse-url.txt
-echo "DONE – open https://${HOST}/admin"
+echo "OPENHOUSE SETUP DONE: https://${HOST}/admin"

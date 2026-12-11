@@ -1,0 +1,11 @@
+[1] truncation invariance: 40 (ticker,cut) cases, failures so far: 0
+[2] 903 trades checked bar-by-bar against raw parquet: 0 violations []
+[3] trades with a bar where BOTH stop and target were in range (resolved as stop = conservative): 0
+[4] zone touches whose fill bar opened BELOW the distal line (skipped by the backtest): 91
+    of those, opened at/below the stop (real fill would be ~immediate stop-out): 34
+    IS: as coded Sharpe/CAGR (0.79, np.float64(8.85))  |  gap-through fills taken (0.83, np.float64(9.27))
+    OOS: as coded Sharpe/CAGR (0.77, np.float64(12.09))  |  gap-through fills taken (0.72, np.float64(11.43))
+[5] worst realized loss in one week = 7.98% of that week's opening equity (cap 5%, can exceed only via gaps)
+    max risk_$ / equity at entry: 1.57% (rule 1.5%)
+
+RESULT: PASS []

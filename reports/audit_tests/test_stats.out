@@ -1,0 +1,13 @@
+SD all, no trend, 1.5%:
+   IS 2002-2021 Sharpe 0.79 95%CI [0.28, 1.30] trades 611
+   OOS 2022-2026 Sharpe 0.77 95%CI [-0.26, 1.80] trades 292
+SD all, trend, 1.5%:
+   IS 2002-2021 Sharpe 0.47 95%CI [-0.00, 0.94] trades 484
+   OOS 2022-2026 Sharpe 1.38 95%CI [0.12, 2.64] trades 250
+Swing all, pullback+breakout, 1.5%, open:
+   IS 2002-2021 Sharpe 0.44 95%CI [-0.03, 0.91] trades 1172
+   OOS 2022-2026 Sharpe 0.82 95%CI [-0.22, 1.86] trades 403
+SD all, no trend, 1.5% [full]: total P&L $3871; top 3 {'TSLA': np.float64(411.0), 'SO': np.float64(375.0), 'AMD': np.float64(350.0)} -> top ticker = 11% of total; top-5 trades = 21%
+SD all, no trend, 1.5% [OOS]: total P&L $1885; top 3 {'PFE': np.float64(276.0), 'TSLA': np.float64(259.0), 'AVGO': np.float64(240.0)} -> top ticker = 15% of total; top-5 trades = 44%
+Swing all, pullback+breakout, 1.5%, open [full]: total P&L $1384; top 3 {'FXI': np.float64(178.0), 'INTC': np.float64(172.0), 'NVDA': np.float64(171.0)} -> top ticker = 13% of total; top-5 trades = 37%
+Swing all, pullback+breakout, 1.5%, open [OOS]: total P&L $794; top 3 {'LLY': np.float64(171.0), 'INTC': np.float64(162.0), 'GLD': np.float64(129.0)} -> top ticker = 22% of total; top-5 trades = 65%

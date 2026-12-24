@@ -1,0 +1,7 @@
+[1] truncation invariance: 50 cases, failures: 0
+[2] 1575 trades checked vs raw bars: 0 violations []
+[3] IS: exec open  Sharpe 0.44 CAGR 4.3 trades 1172 | exec close Sharpe 0.43 CAGR 4.2 trades 1182
+[3] OOS: exec open  Sharpe 0.82 CAGR 11.55 trades 403 | exec close Sharpe 0.85 CAGR 12.39 trades 432
+[4] weeks with realized loss > 5% of week-start equity: 4 of 500; worst 5.73%
+
+RESULT: PASS []

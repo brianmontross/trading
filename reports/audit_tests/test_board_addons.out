@@ -1,0 +1,12 @@
+PASS - ohlc_upto(asof=2024-03-15) last bar <= asof
+PASS - ohlc_upto(asof=2025-12-31) last bar <= asof
+PASS - HYG: band lookup hits the scanned zone (age 86==86, stop 77.45==77.45; 1 candidate(s))
+PASS - SOFI: band lookup hits the scanned zone (age 36==36, stop 15.18==15.18; 1 candidate(s))
+PASS - XLF: band lookup hits the scanned zone (age 58==58, stop 52.45==52.45; 1 candidate(s))
+PASS - EPD: band lookup hits the scanned zone (age 51==51, stop 35.84==35.84; 1 candidate(s))
+PASS - MU: band lookup hits the scanned zone (age 1==1, stop 997.41==997.41; 1 candidate(s))
+PASS - higher working stop kept
+PASS - lower working stop ignored (never lowered)
+PASS - NaN working stop ignored
+
+RESULT: PASS

@@ -1,0 +1,12 @@
+  id     status  entry_date  entry_price  stop  target   exit_date  exit_price     exit_reason  r_multiple  bars_held
+0  A     closed  2026-01-05         97.0  95.0   103.0  2026-01-06       110.0          target         6.5        1.0
+1  B     closed  2026-01-05        100.0  95.0   115.0  2026-01-05        95.0            stop        -1.0        0.0
+2  C  cancelled         NaN          NaN  95.0   115.0         NaN         NaN  gapped/expired         NaN        NaN
+3  D     closed  2026-01-05        100.0  95.0   115.0  2026-01-06       118.0          target         3.6        1.0
+4  E     closed  2026-01-05         50.0  45.0     NaN  2026-01-23        50.0            time         0.0       15.0
+PASS - A fills at open 97 (backtest would SKIP: opened below distal)
+PASS - B stopped on fill bar at 95
+PASS - C cancelled (opened at/below stop)
+PASS - D target not checked on fill bar; next bar gaps over 115 -> fills at open 118
+PASS - E entry 50 / stop 45 / time exit after 15 bars
+PASS - update is idempotent on unchanged data
